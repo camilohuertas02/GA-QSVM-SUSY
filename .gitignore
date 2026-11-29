@@ -189,3 +189,11 @@ error/GA-QSVM.e1699
 .worktrees/
 
 estructura.md
+
+data/susy/SUSY.csv.gz
+
+data/susy/susy.zip
+
+*.csv.gz
+
+*.zip
