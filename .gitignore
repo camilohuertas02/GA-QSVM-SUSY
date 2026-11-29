@@ -1,3 +1,6 @@
+notebook_export/
+REPO_STATUS_SNAPSHOT.md
+
 *.qpy
 *.json
 wandb/latest-run
@@ -184,3 +187,5 @@ wandb/latest-run
 wandb/latest-run
 error/GA-QSVM.e1699
 .worktrees/
+
+estructura.md

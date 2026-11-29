@@ -1,0 +1,25 @@
+objetivo 1: frente de pareto
+
+1. Implementar la doble optimizacion a los 3  (o 2 si son muy similares) datasets, buscando dar solucion a las preguntas , ¿mejora las metricas (accuracy, depth, tiempo ¿runtime (revisar que es)?) y computacionalmente viable la doble optimizacion?, si si, ¿en que casos?
+
+2. Realizar transfer learning (necesario ver como considerar el dataset susy en todo esto)
+
+3. definir que graficas debemos colocar en nuestro paper.
+
+4. Realizar validación cruzada
+
+5. Revisar el CLI de eval.py y para que utilizarlo
+
+6. Revisas --depth en el codigo, ¿lo tiene en cuenta?, ¿como es posible la optimizacion de depth si es fijo?
+
+
+objetivo 2:
+
+1. construir scripts estandar de esos 3 ruidos implementados con Qiskit (QSVM)
+
+
+
+
+
+
+
