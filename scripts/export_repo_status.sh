@@ -4,7 +4,7 @@ set -euo pipefail
 OUT_FILE="REPO_STATUS_SNAPSHOT.md"
 
 {
-  echo "# Snapshot Técnico de GA-QSVM-fork"
+  echo "# Snapshot Técnico de GA-QSVM-SUSY"
   echo "- **Fecha:** $(date '+%Y-%m-%d %H:%M:%S')"
   echo "- **Máquina / Ruta:** $(hostname) —$(pwd)"
   echo "- **Rama actual:** $(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo 'N/A')"

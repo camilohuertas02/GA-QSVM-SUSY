@@ -1,7 +1,7 @@
 # Multi-Objective Evolutionary GA-QSVM with Realistic NISQ Noise for High-Energy Physics (SUSY)
 
 > **Upstream Attribution & Academic Notice:**  
-> This repository is a research fork and scientific extension of [**vutuanhai237/GA-QSVM**](https://github.com/vutuanhai237/GA-QSVM), originally introduced in *"Flexible Genetic Algorithm for Quantum Support Vector Machines"* by **Nguyen Minh Duc, Vu Tuan Hai, Le Bin Ho, and Tran Nguyen Lan** (*Machine Learning: Science and Technology*, Vol. 7, 045030, 2026; [arXiv:2511.19160](https://arxiv.org/abs/2511.19160)). It also builds directly upon the local **QOOP** (*Quantum Object Optimizer*) engine developed by **Vu Tuan Hai, Nguyen Tan Viet, and Le Bin Ho**. All original MIT license terms and authorship credits are preserved in full (see [Citation & Attribution](#citation--attribution)).
+> This private repository is an independent scientific extension derived from [**vutuanhai237/GA-QSVM**](https://github.com/vutuanhai237/GA-QSVM), originally introduced in *"Flexible Genetic Algorithm for Quantum Support Vector Machines"* by **Nguyen Minh Duc, Vu Tuan Hai, Le Bin Ho, and Tran Nguyen Lan** (*Machine Learning: Science and Technology*, Vol. 7, 045030, 2026; [arXiv:2511.19160](https://arxiv.org/abs/2511.19160)). It also builds directly upon the local **QOOP** (*Quantum Object Optimizer*) engine developed by **Vu Tuan Hai, Nguyen Tan Viet, and Le Bin Ho**. All original MIT license terms and authorship credits are preserved in full (see [Citation & Attribution](#citation--attribution)).
 
 This research project extends the GA-QSVM framework to **High-Energy Physics (HEP)** event classification on the **SUSY** dataset (Baldi *et al.*, 2014), introducing:
 
@@ -57,11 +57,15 @@ All official runs, metrics, tables, figures, and versioned datasets are tracked 
 
 This repository uses **[`uv`](https://docs.astral.sh/uv/)** with Python `3.11` (`pyproject.toml` + `uv.lock`). Do not install dependencies into a global Python or Conda environment.
 
-1. **Clone the repository and switch to the active development branch:**
+1. **Clone the private repository (requires collaborator access) and ensure you are on `main`:**
 ```bash
-git clone https://github.com/camilohuertas02/GA-QSVM-fork.git
-cd GA-QSVM-fork
-git checkout develop
+# Via SSH (recommended)
+git clone git@github.com:camilohuertas02/GA-QSVM-SUSY.git
+# Or via HTTPS:
+# git clone https://github.com/camilohuertas02/GA-QSVM-SUSY.git
+
+cd GA-QSVM-SUSY
+git checkout main
 ```
 
 2. **Sync the exact environment (runtime + dev/test dependencies):**
@@ -229,10 +233,10 @@ This produces `paper/main.pdf` (ignored by Git to keep commit history clean). In
 
 To keep development, heavy simulations, and plotting completely reproducible without manual file transfers:
 
-1. **Development workstation (local):** write code, run `uv run pytest -q`, validate with `DRY_RUN=1`, and push to `origin/develop`.
+1. **Development workstation (local):** write code, run `uv run pytest -q`, validate with `DRY_RUN=1`, and push validated updates to `origin/main`.
 2. **High-performance compute node:** never edit code locally on this machine; run inside `tmux`:
 ```bash
-git pull origin develop && uv sync
+git pull origin main && uv sync
 tmux new -s exp_run
 ./scripts/<experiment_script>.sh
 ```
@@ -255,7 +259,7 @@ uv run pytest -q
 ## Project Structure
 
 ```text
-GA-QSVM-fork/
+GA-QSVM-SUSY/
 ├── ga_qsvm/
 │   ├── cli/             # Command-line entrypoints (train, eval, susy_eda, fetch_run, benchmarks)
 │   ├── datasets/        # Dataset loaders, splits, and canonical SUSY schema (susy.py)
