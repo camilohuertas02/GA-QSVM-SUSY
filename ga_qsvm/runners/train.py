@@ -125,7 +125,7 @@ def build_train_runner(dataset_loader, environment_factory):
         machine_id,
         start_index,
         kernel,
-        opt_mode,
+        opt_mode=1,
     ):
         current_index = 0
         for num_qubits in qubits:
