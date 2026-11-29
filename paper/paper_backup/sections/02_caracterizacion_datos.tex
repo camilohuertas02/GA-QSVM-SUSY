@@ -1,0 +1,88 @@
+% ==========================================
+% 2. CARACTERIZACIÓN DEL CONJUNTO DE DATOS SUSY
+% ==========================================
+\section{Caracterización del Conjunto de Datos SUSY y Protocolo de Validación}
+\label{sec:caracterizacion}
+
+Antes de entrenar modelos clásicos o cuánticos, resulta indispensable caracterizar la geometría estadística y física de los datos con el fin de evitar decisiones arbitrarias de preprocesamiento, fuga de información o reducción de dimensionalidad. El conjunto de datos SUSY~\cite{baldi2014} proviene de simulaciones de Monte Carlo de colisiones protón--protón que contrastan la producción de partículas supersimétricas con decaimiento a leptones cargados y partículas invisibles (señal, $y = 1$) frente al proceso de fondo del Modelo Estándar que produce bosones $W$ (fondo, $y = 0$). Cada evento consta de 18 variables reales: ocho observables cinemáticas de bajo nivel medidas directamente por el detector —momentos transversales ($p_{T,1}, p_{T,2}$), pseudorrapideces ($\eta_1, \eta_2$), ángulos azimutales ($\phi_1, \phi_2$), magnitud de energía transversal faltante ($E_T^{\mathrm{miss}}$) y su ángulo azimutal ($\phi_{\mathrm{MET}}$)— y diez variables de alto nivel derivadas analíticamente por físicos a partir de las primeras ocho.
+
+\subsection{Auditoría Poblacional y Morfología Cinemática}
+
+Mediante un procesamiento secuencial por bloques sobre la totalidad de los $N = 5\,000\,000$ de eventos originales, empleando el algoritmo exacto de momentos de Pébay en un solo paso~\cite{pebay2008}, se verificó la integridad completa del conjunto ($0$ valores faltantes y $0$ valores no finitos). La distribución de clases exhibe un desbalanceo moderado: $2\,712\,173$ eventos de fondo ($54.24\%$) frente a $2\,287\,827$ eventos de señal ($45.76\%$), lo que establece una cota trivial de precisión del $54.24\%$ para un clasificador mayoritario y exige reportar sistemáticamente métricas independientes del umbral y del balanceo, como el Área Bajo la Curva ROC (ROC-AUC) y la precisión balanceada.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{fig01_kinematic_distributions.pdf}
+    \caption{Distribuciones marginales (histograma y estimación de densidad por núcleo) de las ocho observables cinemáticas de bajo nivel del conjunto SUSY para eventos de señal y fondo. Para preservar la legibilidad visual frente a colas extremas, los ejes de magnitud se muestran recortados en el percentil $P_{99.5}$.}
+    \label{fig:eda_distributions}
+\end{figure}
+
+La Tabla~\ref{tab:susy_kinematics} y la Figura~\ref{fig:eda_distributions} evidencian una dicotomía estructural clara entre las observables de bajo nivel. Por un lado, las tres magnitudes cinemáticas ($p_{T,1}$, $p_{T,2}$ y $E_T^{\mathrm{miss}}$) son estrictamente positivas y fuertemente leptocúrticas, con asimetrías entre $2.86$ y $3.53$, curtosis en exceso entre $15.34$ y $26.51$, valores máximos que alcanzan entre $20.55$ y $33.04$ (frente a percentiles $P_{99}$ en el rango $3.55\text{--}4.46$) y entre $5.99\%$ y $6.85\%$ de eventos atípicos según el criterio $1.5\,\mathrm{IQR}$. Por otro lado, las cinco variables angulares ($\eta_1, \eta_2, \phi_1, \phi_2, \phi_{\mathrm{MET}}$) presentan distribuciones acotadas, simétricas en torno a cero, platicúrticas (curtosis entre $-0.81$ y $-1.20$) y completamente libres de atípicos ($0.00\%$).
+
+\input{tables/tab01_susy_kinematics}
+
+\subsection{Poder Discriminativo Univariado y Simetrías del Detector}
+
+Para cuantificar la información individual contenida en las ocho variables crudas frente a las diez variables derivadas, se evaluaron cuatro métricas complementarias por característica: ROC-AUC univariado, información mutua (MI), estadístico de Kolmogorov--Smirnov (KS) y distancia de Wasserstein unidimensional ($W_1$). Los resultados se resumen en la Tabla~\ref{tab:susy_kinematics} y se contrastan visualmente en la Figura~\ref{fig:eda_univariate}.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{fig02_univariate_discriminability.pdf}
+    \caption{Comparación del poder discriminativo univariado (ROC-AUC e información mutua) entre las ocho observables cinemáticas de bajo nivel y las diez características de alto nivel derivadas por físicos.}
+    \label{fig:eda_univariate}
+\end{figure}
+
+El análisis revela tres propiedades físicas decisivas para el modelado posterior:
+\begin{enumerate}
+    \item \textbf{Dominio de las magnitudes crudas:} la energía transversal faltante $E_T^{\mathrm{miss}}$ ($\text{ROC-AUC} = 0.7703$, $\text{MI} = 0.1507$, $\text{KS} = 0.4255$, $W_1 = 0.7668$) y el momento del leptón líder $p_{T,1}$ ($\text{ROC-AUC} = 0.7614$, $\text{MI} = 0.1104$) superan individualmente incluso a la variable derivada más informativa, $M_{T,R2}$ ($\text{ROC-AUC} = 0.7575$, $\text{MI} = 0.1207$). Esto refleja directamente la firma física de las partículas supersimétricas invisibles que escapan sin detección incrementando $E_T^{\mathrm{miss}}$.
+    \item \textbf{Simetría azimutal exacta en $\phi$:} los ángulos $\phi_1$, $\phi_2$ y $\phi_{\mathrm{MET}}$ exhiben $\text{ROC-AUC} \approx 0.501$, $\text{MI} \approx 0$ y pruebas KS no significativas ($\text{KS} \le 0.0053$, $p \in [0.121, 0.584]$). Por invariancia rotacional del detector alrededor del eje del haz, ningún ángulo azimutal aislado distingue señal de fondo; su valor físico emerge únicamente en diferencias angulares relativas ($\Delta\phi$) acopladas a los momentos.
+    \item \textbf{Separación no monótona en pseudorrapidez ($\eta$) y observables derivadas:} aunque $\eta_1$ y $\eta_2$ arrojan $\text{ROC-AUC} \approx 0.5001$ debido a la simetría adelante--atrás en torno a $\eta = 0$, las pruebas de densidad detectan diferencias altamente significativas ($\text{KS} = 0.0914$ y $0.0808$, $p < 10^{-280}$; $\text{MI} = 0.0241$ y $0.0172$; $W_1 = 0.235$ y $0.199$). Físicamente, los leptones de señal SUSY se concentran en la región más central del detector (menor $|\eta|$), mientras que el fondo se distribuye más ampliamente. Un fenómeno análogo ocurre en la variable derivada $\mathrm{MET}_{\mathrm{axial}}$ ($\text{ROC-AUC} = 0.5042$ frente a $\text{MI} = 0.1074$ y $\text{KS} = 0.1825$). En consecuencia, cualquier clasificador basado en umbrales monótonos o combinaciones puramente lineales desaprovecha sistemáticamente la geometría angular del evento.
+\end{enumerate}
+
+\subsection{Estructura de Correlación, Irreducibilidad Dimensional y Brecha No Lineal}
+
+La Figura~\ref{fig:eda_corr} muestra las matrices de correlación de Pearson y Spearman para las ocho variables de bajo nivel junto con la matriz de diferencia absoluta entre clases $|R_{\mathrm{señal}} - R_{\mathrm{fondo}}|$. Las correlaciones lineales globales se concentran en el subespacio de momentos ($p_{T,1}, p_{T,2}, E_T^{\mathrm{miss}}$), mientras que las diferencias interclase confirman que la firma discriminativa reside en acoplamientos específicos entre observables cinemáticas y no en redundancias globales.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{fig03_correlation_structure.pdf}
+    \caption{Estructura de correlación de las ocho observables cinemáticas de bajo nivel: coeficientes de Pearson, coeficientes de rango de Spearman y matriz de diferencia absoluta entre las correlaciones de señal y fondo $|R_{\mathrm{señal}} - R_{\mathrm{fondo}}|$.}
+    \label{fig:eda_corr}
+\end{figure}
+
+Este hallazgo se confirma formalmente mediante un Análisis de Componentes Principales (PCA) sobre las ocho variables crudas estandarizadas (Figura~\ref{fig:eda_pca}a). El espectro de varianza explicada resulta notablemente plano —$23.09\%$, $17.52\%$, $16.39\%$, $12.87\%$, $11.03\%$, $8.25\%$, $7.48\%$ y $3.38\%$— de modo que las dos primeras componentes capturan apenas el $40.61\%$ de la varianza total (explicando el fuerte solapamiento observado en las proyecciones bidimensionales de PCA y t-SNE en las Figuras~\ref{fig:eda_pca}b--c). Más aún, seis componentes acumulan únicamente el $89.14\%$ (por debajo del umbral estándar del $90\%$) y se requieren siete de ocho componentes para alcanzar el $96.62\%$. A diferencia de conjuntos clásicos de mayor dimensionalidad donde PCA comprime el espacio sin pérdida severa~\cite{nguyen2026}, las ocho observables de SUSY son prácticamente irreducibles; esto proporciona una justificación empírica directa para el mapeo nativo $8\text{ variables} \rightarrow 8\text{ qubits}$ sin reducción de dimensionalidad.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{fig04_pca_and_manifold_separability.pdf}
+    \caption{(a) Varianza explicada acumulada mediante PCA sobre las ocho observables crudas, evidenciando la ausencia de redundancia dimensional. (b) Proyección bidimensional PCA y (c) proyección no lineal t-SNE coloreadas por clase, mostrando un solapamiento intrínseco elevado en baja dimensión.}
+    \label{fig:eda_pca}
+\end{figure}
+
+Con el fin de establecer una referencia diagnóstica de separabilidad lineal, se evaluaron clasificadores de Regresión Logística y Análisis Discriminante Lineal (LDA) mediante validación cruzada estratificada de cinco particiones ($N = 20\,000$). Utilizando únicamente las ocho variables de bajo nivel, la Regresión Logística obtiene una precisión de $76.75\%$ ($\text{ROC-AUC} = 0.8336$), mientras que al incorporar las diez variables derivadas asciende a $78.99\%$ ($\text{ROC-AUC} = 0.8581$). Esta diferencia de $+2.24$ puntos porcentuales en precisión ($+0.0245$ en ROC-AUC) cuantifica con exactitud la \textit{brecha de información no lineal} que los núcleos clásicos y cuánticos deben cerrar empleando exclusivamente las ocho observables crudas. Por su parte, LDA presenta un desempeño inferior ($75.22\%$ con 8 variables y $75.88\%$ con 18), consistente con la violación de sus supuestos de normalidad y homocedasticidad por las colas pesadas de $p_T$ y $E_T^{\mathrm{miss}}$.
+
+\subsection{Diagnóstico de Colas Pesadas y Compresión Angular}
+
+En la codificación por ángulos empleada habitualmente en QSVM, las características de entrada se transforman al intervalo $[0, 2\pi]$ para parametrizar puertas de rotación de un qubit. Sin embargo, la Figura~\ref{fig:eda_scaling} y la Tabla~\ref{tab:scaling_and_splits}a demuestran que aplicar un escalamiento \textit{MinMax} directo sobre las magnitudes cinemáticas induce un colapso geométrico severo: debido a la presencia de valores extremos en la cola derecha, el $93.45\%$ de los eventos de $p_{T,2}$ queda comprimido en el $10\%$ inferior del rango angular ($\mathrm{IQR} = 0.225\text{ rad}$, entropía normalizada $H_{\mathrm{norm}} = 0.334$), mientras que $E_T^{\mathrm{miss}}$ y $p_{T,1}$ concentran el $85.65\%$ ($H_{\mathrm{norm}} = 0.463$) y el $84.78\%$ ($H_{\mathrm{norm}} = 0.461$) de sus observaciones en esa misma franja estrecha.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{fig05_scaling_angular_diagnostics.pdf}
+    \caption{Impacto del esquema de escalamiento en la ocupación del intervalo angular $[0, 2\pi]$ para las variables críticas de cola pesada frente a una variable angular simétrica ($\phi_1$). El escalamiento \textit{MinMax} ingenuo aplasta la mayor parte de la distribución cerca de cero, mientras que el recorte $P_1\text{--}P_{99}$ y la transformación cuantil uniforme restauran la resolución angular.}
+    \label{fig:eda_scaling}
+\end{figure}
+
+Este colapso reduce drásticamente la separabilidad angular en la esfera de Bloch y afecta por igual la geometría de distancias en núcleos clásicos. Al introducir un recorte de colas en los percentiles $P_1\text{--}P_{99}$ previo a \textit{MinMax}, la concentración en el decil inferior desciende al rango $29.05\text{--}44.49\%$ y la entropía normalizada asciende a $0.782\text{--}0.818$. Por su parte, la transformación cuantil uniforme (\texttt{QuantileTransformer}) distribuye los eventos de forma homogénea a lo largo de $[0, 2\pi]$ ($\mathrm{IQR} \approx \pi\text{ rad}$, $f_{10\%} \approx 10.0\%$, $H_{\mathrm{norm}} > 0.9995$). En contraste, las cinco variables angulares mantienen $H_{\mathrm{norm}} \in [0.980, 1.000]$ bajo cualquier escalador lineal. Este diagnóstico fundamenta directamente la ablación sistemática de preprocesadores en el estudio clásico y la elección de codificación angular en los experimentos cuánticos.
+
+\input{tables/tab02_scaling_and_splits}
+
+\subsection{Protocolo de Particiones Versionadas y Validación Estadística}
+
+Con el propósito de garantizar reproducibilidad estricta, cero fuga de datos y trazabilidad entre las fases clásica, cuántica y de hardware, se construyeron cuatro conjuntos de datos estrictamente disjuntos a partir de los $5\times 10^6$ eventos originales con semilla maestra fija ($\mathrm{seed} = 42$), verificados mediante sumas criptográficas SHA-256 y versionados como artefactos inmutables:
+\begin{itemize}
+    \item \textbf{\texttt{holdout\_10k} ($N = 10\,000$, estratificado):} conjunto de prueba final completamente sellado y disjunto de todo entrenamiento, búsqueda de hiperparámetros o evolución genética.
+    \item \textbf{\texttt{dev\_50k} ($N = 50\,000$, estratificado):} conjunto de desarrollo para la optimización exhaustiva de clasificadores clásicos y el estudio de curvas de aprendizaje en el régimen asintótico.
+    \item \textbf{\texttt{quantum\_5k} y \texttt{quantum\_2k} ($N = 5\,000$ y $N = 2\,000$, balanceados 50/50):} reservorios disjuntos del conjunto de prueba, diseñados para las simulaciones QSVM y GA-QSVM donde el costo computacional de las matrices de Gram escala cuadráticamente con el tamaño muestral.
+\end{itemize}
+
+La Tabla~\ref{tab:scaling_and_splits}b resume las pruebas de Kolmogorov--Smirnov de dos muestras y la distancia de Wasserstein $W_1$ de cada partición respecto a la muestra poblacional de referencia ($N = 200\,000$) sobre las ocho variables cinemáticas. Las particiones estratificadas son estadísticamente indistinguibles de la población completa en todas las variables (\texttt{holdout\_10k}: $p_{\mathrm{KS}} \in [0.2017, 0.5577]$, $\mathrm{KS}_{\max} = 0.0110$; \texttt{dev\_50k}: $p_{\mathrm{KS}} \in [0.0604, 0.8981]$, $\mathrm{KS}_{\max} = 0.0066$). Asimismo, \texttt{quantum\_2k} supera $p_{\mathrm{KS}} \ge 0.3133$ en las ocho dimensiones. En \texttt{quantum\_5k}, las cinco observables angulares presentan $p_{\mathrm{KS}} \in [0.2710, 0.9666]$, observándose únicamente un desplazamiento marginal en $E_T^{\mathrm{miss}}$ ($p = 0.0371$, $W_1 = 0.0276$) y $p_{T,1}$ ($p = 0.0401$, $W_1 = 0.0338$), efecto esperado al elevar deliberadamente la proporción de señal desde su valor natural ($45.76\%$) hasta el equilibrio exacto ($50.00\%$).

@@ -1,0 +1,101 @@
+\documentclass[11pt,a4paper]{article}
+
+% Paquetes de idioma y codificación
+\usepackage[utf8]{inputenc}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage[T1]{fontenc}
+
+% Tipografía moderna y microtipografía
+\usepackage{lmodern}
+\usepackage{microtype}
+
+% Geometría de la página
+\usepackage[margin=2.5cm]{geometry}
+
+% Paquetes para matemáticas, gráficos y formato
+\usepackage{amsmath}
+\usepackage{amsfonts}
+\usepackage{amssymb}
+\usepackage{graphicx}
+\usepackage{authblk}
+\usepackage{titlesec}
+\usepackage{setspace}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{cite}
+
+\graphicspath{{figures/}}
+
+% Ajuste del formato de los títulos
+\titleformat{\section}{\large\bfseries}{\thesection}{1em}{}
+\titlespacing*{\section}{0pt}{1.2ex plus 1ex minus .2ex}{0.5ex plus .2ex}
+
+% Información del documento
+\title{\vspace{-2cm}\Large\bfseries Optimización Evolutiva y Multiobjetivo de Máquinas de Soporte Vectorial Cuántico con Ruido Realista para Física de Altas Energías}
+
+\author[1]{Camilo A. Huertas-Archila}
+\author[1]{Laura Isabel Nieto}
+\author[1]{Carlos Andrés Gomez Vasco}
+\affil[1]{\small Programa Académico de Física, Universidad Distrital Francisco José de Caldas, Bogotá, Colombia.}
+
+\date{}
+
+\begin{document}
+
+\maketitle
+\thispagestyle{empty}
+
+\vspace{-1cm}
+\input{sections/00_abstract}
+
+\vspace{0.5cm}
+
+% ==========================================
+% SECCIONES MODULARES DEL MANUSCRITO
+% ==========================================
+\input{sections/01_introduccion}
+\input{sections/02_caracterizacion_datos}
+\input{sections/03_marco_metodologico}
+\input{sections/04_resultados_clasicos}
+\input{sections/05_resultados_cuanticos}
+\input{sections/06_resiliencia_nisq}
+\input{sections/07_conclusiones}
+
+% ==========================================
+% REFERENCIAS
+% ==========================================
+\renewcommand{\refname}{\normalsize Referencias}
+\begin{thebibliography}{10}
+    \footnotesize
+    \bibitem{nguyen2026}
+    M. D. Nguyen, T. H. Vu, B. H. Le, y L. N. Tran.
+    \textit{Flexible genetic algorithm for quantum support vector machines}.
+    Machine Learning: Science and Technology, vol. 7, 045030, 2026.
+
+    \bibitem{baldi2014}
+    P. Baldi, P. Sadowski, y D. Whiteson.
+    \textit{Searching for exotic particles in high-energy physics with deep learning}.
+    Nature Communications, vol. 5, 4308, 2014.
+
+    \bibitem{havlicek2019}
+    V. Havlíček et al.
+    \textit{Supervised learning with quantum-enhanced feature spaces}.
+    Nature, vol. 567, pp. 209--212, 2019.
+
+    \bibitem{huang2021}
+    H.-Y. Huang et al.
+    \textit{Power of data in quantum machine learning}.
+    Nature Communications, vol. 12, 2631, 2021.
+
+    \bibitem{cortes1995}
+    C. Cortes y V. Vapnik.
+    \textit{Support-vector networks}.
+    Machine Learning, vol. 20, pp. 273--297, 1995.
+
+    \bibitem{pebay2008}
+    P. Pébay.
+    \textit{Formulas for robust, one-pass parallel computation of covariances and arbitrary-order statistical moments}.
+    Sandia Report SAND2008-6212, Sandia National Laboratories, 2008.
+\end{thebibliography}
+
+\end{document}

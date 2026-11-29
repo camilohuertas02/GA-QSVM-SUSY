@@ -1,0 +1,25 @@
+\begin{table}[htbp]
+\centering
+\caption{(a) Diagnóstico de compresión angular en las tres observables de cola pesada bajo distintos esquemas de escalamiento al intervalo $[0, 2\pi]$, medido mediante el rango intercuartílico ($\mathrm{IQR}$ en radianes), la fracción de eventos concentrados en el $10\%$ inferior del dominio ($f_{10\%}$) y la entropía de histograma normalizada ($H_{\mathrm{norm}} \in [0,1]$). (b) Validación estadística de las particiones oficiales disjuntas frente a la población de referencia en las ocho variables cinemáticas.}
+\label{tab:scaling_and_splits}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llrrr|llrrrr}
+\toprule
+\multicolumn{5}{c|}{\textbf{(a) Compresión angular ($[0, 2\pi]$)}} & \multicolumn{6}{c}{\textbf{(b) Validación KS y $W_1$ de particiones ($n=8$)}} \\
+\textbf{Variable} & \textbf{Escalador} & \textbf{IQR} & $\mathbf{f_{10\%}}$ & $\mathbf{H_{\mathrm{norm}}}$ & \textbf{Partición} & \textbf{Balance} & $\mathbf{N}$ & $\mathbf{KS_{\max}}$ & $\mathbf{p_{\min}}$ & $\mathbf{W_{1,\max}}$ \\
+\midrule
+$p_{T,1}$ & MinMax $[0,2\pi]$         & $0.318$ & $84.78\%$ & $0.461$ & \texttt{holdout\_10k} & Estrat. & $10\,000$ & $0.0110$ & $0.2017$ & $0.0161$ \\
+$p_{T,1}$ & Clip $P_1\text{--}P_{99}$ & $1.235$ & $35.15\%$ & $0.818$ & \texttt{dev\_50k}     & Estrat. & $50\,000$ & $0.0066$ & $0.0604$ & $0.0084$ \\
+$p_{T,1}$ & Cuantil Unif.             & $3.147$ & $9.97\%$  & $0.9995$ & \texttt{quantum\_5k} & 50/50   & $5\,000$  & $0.0202$ & $0.0371$ & $0.0338$ \\
+\cmidrule(r){1-5}
+$p_{T,2}$ & MinMax $[0,2\pi]$         & $0.225$ & $93.45\%$ & $0.334$ & \texttt{quantum\_2k}  & 50/50   & $2\,000$  & $0.0215$ & $0.3133$ & $0.0293$ \\
+$p_{T,2}$ & Clip $P_1\text{--}P_{99}$ & $1.142$ & $44.49\%$ & $0.782$ & \multicolumn{6}{l}{\footnotesize \textit{Nota:} En \texttt{quantum\_5k}, $p<0.05$ ocurre únicamente en} \\
+$p_{T,2}$ & Cuantil Unif.             & $3.184$ & $10.34\%$ & $0.9997$ & \multicolumn{6}{l}{\footnotesize $E_T^{\mathrm{miss}}$ ($0.0371$) y $p_{T,1}$ ($0.0401$) al elevar la clase} \\
+\cmidrule(r){1-5}
+$E_T^{\mathrm{miss}}$ & MinMax $[0,2\pi]$         & $0.285$ & $85.65\%$ & $0.463$ & \multicolumn{6}{l}{\footnotesize señal de $45.76\%$ a $50.00\%$; las 5 variables angulares} \\
+$E_T^{\mathrm{miss}}$ & Clip $P_1\text{--}P_{99}$ & $1.048$ & $29.05\%$ & $0.807$ & \multicolumn{6}{l}{\footnotesize conservan $p_{\mathrm{KS}} \in [0.2710, 0.9666]$.} \\
+$E_T^{\mathrm{miss}}$ & Cuantil Unif.             & $3.176$ & $10.37\%$ & $0.9996$ & & & & & & \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
