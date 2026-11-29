@@ -1,5 +1,6 @@
 notebook_export/
 REPO_STATUS_SNAPSHOT.md
+paper/
 
 *.qpy
 *.json
