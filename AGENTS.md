@@ -20,3 +20,7 @@
 Al terminar cambios importantes o cuando el usuario pida el reporte de estado:
 1. Ejecuta `./scripts/export_repo_status.sh`.
 2. Entrega un resumen breve (máximo 10 líneas) de qué se modificó, qué pruebas pasaron y qué quedó pendiente, listo para copiar al Gemini Notebook.
+
+## Language Directive (Permanent)
+- All orders/prompts for `agy` and all repository code artifacts (Python modules, CLI, tests, Bash scripts, identifiers, docstrings, comments, logs, and figure labels generated in code) must be written strictly in **English**.
+- The modular LaTeX manuscript under `paper/` remains in **Spanish**.
