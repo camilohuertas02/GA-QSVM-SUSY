@@ -49,6 +49,25 @@ def multiple_compile(func, params):
             k.append((number))
     return k
 
+
+def _count_pareto_front(fitness_pairs) -> int:
+    """Count non-dominated solutions (maximize accuracy, minimize depth)."""
+    n = len(fitness_pairs)
+    non_dominated = 0
+    for i in range(n):
+        acc_i, depth_i = fitness_pairs[i][0], fitness_pairs[i][1]
+        dominated = False
+        for j in range(n):
+            if i == j:
+                continue
+            acc_j, depth_j = fitness_pairs[j][0], fitness_pairs[j][1]
+            if (acc_j >= acc_i and depth_j <= depth_i) and (acc_j > acc_i or depth_j < depth_i):
+                dominated = True
+                break
+        if not dominated:
+            non_dominated += 1
+    return non_dominated
+
 class EEnvironment():
     """Saved information for evolution process
     """
@@ -116,6 +135,7 @@ class EEnvironment():
         self.best_fitness = 0
         self.best_eval_fitness = 0  # Store eval accuracy of best val circuit
         self.file_name = None
+        self.saved_dir = None
         if wandb_config is not None:
             wandb.init(**wandb_config)
         return
@@ -184,8 +204,13 @@ class EEnvironment():
                     self.eval_fitnesss.append(eval_acc)
 
             accuracies = [f[0] for f in self.fitnesss]
+            depths = [int(f[1]) for f in self.fitnesss]
             best_acc = np.max(accuracies)
             best_val_idx = np.argmax(accuracies)
+            min_depth = int(np.min(depths))
+            avg_depth = float(np.mean(depths))
+            best_circuit_depth = int(depths[best_val_idx])
+            pareto_front_size = _count_pareto_front(self.fitnesss)
 
             self.metadata.best_fitnesss.append(best_acc)
 
@@ -195,10 +220,14 @@ class EEnvironment():
             
             if self.wandb_config is not None:
                 wandb.log({
-                    "best_fitness": best_acc,
-                    "average_fitness": np.mean(accuracies),
-                    "eval": best_eval_for_best_val,
-                    "generation": self.metadata.current_generation
+                    "best_fitness": float(best_acc),
+                    "average_fitness": float(np.mean(accuracies)),
+                    "eval": float(best_eval_for_best_val),
+                    "generation": self.metadata.current_generation,
+                    "min_depth": min_depth,
+                    "avg_depth": avg_depth,
+                    "best_circuit_depth": best_circuit_depth,
+                    "pareto_front_size": pareto_front_size,
                 })
 
             self.best_circuits.append(self.circuits[best_val_idx].copy())
@@ -226,17 +255,23 @@ class EEnvironment():
                     if self.threshold_func(full_best_fitness):
                         print(
                             f'End progress soon at generation {self.metadata.current_generation}, best score ever: {full_best_fitness}')
+                        if auto_save:
+                            self.save()
                         return self
                 else:
                     if self.threshold_func(self.best_fitness):
                         print(
                             f'End progress soon at generation {self.metadata.current_generation}, best score ever: {self.best_fitness}')
+                        if auto_save:
+                            self.save()
                         return self
             else:
                 num_generations_without_improvement += 1
                 if num_generations_without_improvement > 50:
                     print(
                         f'End progress due to no improvement at generation {self.metadata.current_generation}, best score ever: {self.best_fitness}')
+                    if auto_save:
+                        self.save()
                     return self
 
             #####################
@@ -392,13 +427,17 @@ class EEnvironment():
         Args:
             file_name (str): Path
         """
-        if self.file_name is not None:
-            file_name = self.file_name
+        if file_name:
+            target_dir = file_name
+        elif self.file_name is not None:
+            target_dir = self.file_name
         else:
-            file_name = f'{self.metadata.num_qubits}qubits_{self.fitness_func.__name__}_{datetime.datetime.now().strftime("%Y-%m-%d")}'
-    
-        if not os.path.exists(file_name):
-            os.mkdir(file_name)
+            target_dir = f'{self.metadata.num_qubits}qubits_{self.fitness_func.__name__}_{datetime.datetime.now().strftime("%Y-%m-%d")}'
+
+        os.makedirs(target_dir, exist_ok=True)
+        self.file_name = target_dir
+        self.saved_dir = target_dir
+        file_name = target_dir
 
         funcs = {
             'generator_func': self.generator_func.__name__,
@@ -419,7 +458,8 @@ class EEnvironment():
 
         print(f"Saving circuit ...")
         print(len(self.circuitss))
-        print(len(self.circuitss[0]))
+        if self.circuitss:
+            print(len(self.circuitss[0]))
         for i in range(0, len(self.circuitss)):
             for j in range(self.metadata.num_circuit):
                 utilities.save_circuit(

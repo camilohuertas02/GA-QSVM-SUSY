@@ -11,6 +11,9 @@ def build_parser():
     parser.add_argument("--preprocess", choices=["legacy", "paper"], default="legacy")
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--n-features", type=int, default=7)
+    parser.add_argument("--wandb-project")
+    parser.add_argument("--wandb-group")
+    parser.add_argument("--wandb-name")
     return parser
 
 
@@ -23,6 +26,24 @@ def main(argv=None):
         preprocess=args.preprocess,
         output_dir=args.output_dir,
         n_features=args.n_features,
+        wandb_config=(
+            {
+                "project": args.wandb_project,
+                "name": args.wandb_name,
+                "group": args.wandb_group,
+                "job_type": "transfer-benchmark",
+                "config": {
+                    "manifest": args.manifest,
+                    "seeds": args.seeds,
+                    "test_size": args.test_size,
+                    "preprocess": args.preprocess,
+                    "output_dir": args.output_dir,
+                    "n_features": args.n_features,
+                },
+            }
+            if args.wandb_project
+            else None
+        ),
     )
     return 0
 

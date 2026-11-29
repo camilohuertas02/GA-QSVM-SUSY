@@ -1,3 +1,7 @@
+import datetime
+import os
+from pathlib import Path
+
 from sklearn.metrics import accuracy_score
 from qiskit_machine_learning.algorithms import QSVC
 from qiskit_machine_learning.kernels import FidelityQuantumKernel
@@ -6,7 +10,7 @@ import wandb
 
 from ga_qsvm.datasets import get_dataset_loader
 from ga_qsvm.search.space import build_base_hyperparameter_space, iter_parameter_sets
-from ga_qsvm.tracking.wandb import build_train_wandb_config
+from ga_qsvm.tracking.wandb import build_train_wandb_config, log_train_run_artifact
 from qoop.backend.constant import operations_with_rotations
 from qoop.evolution import divider, normalizer
 from qoop.evolution.crossover import onepoint
@@ -81,7 +85,22 @@ def build_train_fitness(kernel, dataset_split):
     raise ValueError(f"Unsupported kernel: {kernel}")
 
 
-def build_train_environment(dataset_name, params, machine_id, index, dataset_split, opt_mode=1):
+def build_run_output_dir(output_dir, dataset_name, params, opt_mode, index, timestamp=None):
+    kernel = params.get("kernel", "pqk")
+    ts = timestamp or datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+    folder_name = f"{dataset_name}_{kernel}_n{params['num_qubits']}_m{opt_mode}_{ts}_i{index}"
+    return Path(output_dir) / folder_name
+
+
+def build_train_environment(
+    dataset_name,
+    params,
+    machine_id,
+    index,
+    dataset_split,
+    opt_mode=1,
+    output_dir="results/runs",
+):
     train_qsvm = build_train_fitness(params.get("kernel", "pqk"), dataset_split)
 
     env_metadata = MetadataSynthesis(
@@ -92,7 +111,7 @@ def build_train_environment(dataset_name, params, machine_id, index, dataset_spl
         num_generation=params["num_generation"],
         prob_mutate=params["prob_mutate"],
     )
-    return EEnvironment(
+    env = EEnvironment(
         metadata=env_metadata,
         fitness_func=train_qsvm,
         generator_func=by_num_rotations_and_cnot,
@@ -106,9 +125,13 @@ def build_train_environment(dataset_name, params, machine_id, index, dataset_spl
             prob_mutate=env_metadata.prob_mutate,
         ),
         threshold_func=synthesis_threshold,
-        wandb_config=build_train_wandb_config(dataset_name, params, machine_id, index),
+        wandb_config=build_train_wandb_config(dataset_name, params, machine_id, index, opt_mode),
         opt_mode=opt_mode,
     )
+    if output_dir is not None and hasattr(env, "set_filename"):
+        run_dir = build_run_output_dir(output_dir, dataset_name, params, opt_mode, index)
+        env.set_filename(str(run_dir))
+    return env
 
 
 def build_train_runner(dataset_loader, environment_factory):
@@ -126,6 +149,7 @@ def build_train_runner(dataset_loader, environment_factory):
         start_index,
         kernel,
         opt_mode=1,
+        output_dir="results/runs",
     ):
         current_index = 0
         for num_qubits in qubits:
@@ -153,9 +177,25 @@ def build_train_runner(dataset_loader, environment_factory):
                     index=current_index,
                     dataset_split=dataset_split,
                     opt_mode=opt_mode,
+                    output_dir=output_dir,
                 )
-                env.evol(verbose=False, mode="parallel")
-                wandb.finish()
+                try:
+                    env.evol(verbose=False, mode="parallel")
+                    saved_dir = getattr(env, "saved_dir", None) or getattr(env, "file_name", None)
+                    if isinstance(saved_dir, (str, os.PathLike)):
+                        log_train_run_artifact(
+                            saved_dir,
+                            metadata={
+                                "dataset": dataset_name,
+                                "kernel": params.get("kernel", kernel),
+                                "num_qubits": params["num_qubits"],
+                                "opt_mode": opt_mode,
+                                "machine_id": machine_id,
+                                "index": current_index,
+                            },
+                        )
+                finally:
+                    wandb.finish()
                 current_index += 1
 
     return run_train

@@ -34,7 +34,7 @@ def test_train_cli_main_dispatches_to_runtime_runner(monkeypatch):
 
     monkeypatch.setattr("ga_qsvm.cli.train.run_train", fake_run_train)
 
-    train_main(["--depth", "4", "--num-circuit", "8", "--qubits", "3", "--data", "digits"])
+    train_main(["--depth", "4", "--num-circuit", "8", "--qubits", "3", "--data", "digits", "--output-dir", "results/custom"])
 
     assert calls[0]["dataset_name"] == "digits"
     assert calls[0]["depths"] == [4]
@@ -42,3 +42,4 @@ def test_train_cli_main_dispatches_to_runtime_runner(monkeypatch):
     assert calls[0]["qubits"] == [3]
     assert calls[0]["kernel"] == "pqk"
     assert calls[0]["opt_mode"] == 1
+    assert calls[0]["output_dir"] == "results/custom"

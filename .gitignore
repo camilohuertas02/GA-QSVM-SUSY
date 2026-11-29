@@ -7,6 +7,7 @@ wandb/latest-run
 wandb/
 error/
 output/
+results/
 ga-qsvm/
 cuTN-QSVM/
 test-gpu/

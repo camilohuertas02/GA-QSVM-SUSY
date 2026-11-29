@@ -12,6 +12,10 @@
 - **Límites de código:** Mantén la lógica de aplicación y orquestación en `ga_qsvm/` (`cli/`, `datasets/`, `runners/`, `search/`, `tracking/`, `experiments/`). Mantén los cambios en `qoop/` mínimos, explícitos y documentados.
 - **Rutas portables:** Nunca quemes rutas absolutas de una máquina específica (ej. `/home/david/...` o `/home/laura/...`) en scripts o manifiestos; resuélvelas de forma relativa o dinámica.
 
+## Flujo de trabajo en 2 máquinas (sin transferir carpetas por AnyDesk)
+- **PC Debian local (desarrollo, pruebas y análisis):** desarrolla código, ejecuta pruebas (`uv run pytest -q`), descarga corridas desde W&B (`uv run python -m ga_qsvm.cli.fetch_run --run-path <entity>/<project>/<run_id> --output-dir results/downloaded`) y genera gráficas (`uv run python -m ga_qsvm.experiments.pareto_analysis --dir <ruta>`).
+- **PC potente remota (ejecución pura):** sincroniza código y entorno con `git pull origin develop && uv sync`, lanza entrenamientos/benchmarks dentro de `tmux` configurando `WANDB_ENTITY="isabeln-universidaddistrital"`, `WANDB_PROJECT` y `WANDB_RUN_GROUP`. Las salidas locales quedan ordenadas bajo `results/` y los archivos clave (`best_circuit.qpy`, `metadata.json`, `funcs.json`, `pareto_history.json`, CSVs) se suben automáticamente como W&B Artifacts.
+
 ## Protocolo de cierre para sincronizar con Gemini Notebook
 Al terminar cambios importantes o cuando el usuario pida el reporte de estado:
 1. Ejecuta `./scripts/export_repo_status.sh`.

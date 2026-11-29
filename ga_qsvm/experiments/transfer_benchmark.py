@@ -46,6 +46,7 @@ def run_transfer_benchmark(
     preprocess: str,
     output_dir: str | Path,
     n_features: int = 7,
+    wandb_config: dict | None = None,
 ):
     transfers = load_transfer_manifest(manifest)
     synthetic_manifest = Path(output_dir) / "_expanded_transfer_manifest.json"
@@ -77,4 +78,5 @@ def run_transfer_benchmark(
         models=models,
         output_dir=output_dir,
         n_features=n_features,
+        wandb_config=wandb_config,
     )

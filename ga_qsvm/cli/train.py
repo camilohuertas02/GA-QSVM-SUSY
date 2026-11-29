@@ -21,6 +21,7 @@ def build_parser():
     parser.add_argument("--start-index", type=int, default=0)
     parser.add_argument("--data", type=str, default="wine", choices=["digits", "wine", "cancer"])
     parser.add_argument("--opt-mode", type=int, default=1, choices=[0, 1], help="0: Maximize Accuracy, 1: Pareto (Max Accuracy, Min Depth)")
+    parser.add_argument("--output-dir", type=str, default="results/runs", help="Root directory for GA-QSVM run outputs")
 
     return parser
 
@@ -41,6 +42,7 @@ def main(argv=None):
         start_index=args.start_index,
         kernel=args.kernel,
         opt_mode=args.opt_mode,
+        output_dir=args.output_dir,
     )
     return 0
 

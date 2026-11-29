@@ -8,6 +8,7 @@ from typing import Callable
 
 from ga_qsvm.experiments.artifacts import CircuitArtifact, load_manifest, write_csv
 from ga_qsvm.experiments.datasets import load_dataset, make_holdout_split
+from ga_qsvm.tracking.wandb import log_benchmark_artifact
 from ga_qsvm.experiments.kernels import (
     fit_predict_fixed_fqk,
     fit_predict_fixed_pqk,
@@ -184,5 +185,16 @@ def _log_wandb(*, wandb_config: dict, rows: list[dict], summary: list[dict], man
             payload[f"{prefix}/std_accuracy"] = row["std_accuracy"]
             payload[f"{prefix}/n"] = row["n"]
         wandb.log(payload)
+        log_benchmark_artifact(
+            output_dir,
+            manifest=manifest,
+            metadata={
+                "manifest": str(manifest),
+                "num_per_seed_rows": len(rows),
+                "num_summary_rows": len(summary),
+            },
+            wandb_module=wandb,
+            run=run,
+        )
     finally:
         wandb.finish()
