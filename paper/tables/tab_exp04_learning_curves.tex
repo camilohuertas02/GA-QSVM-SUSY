@@ -1,0 +1,40 @@
+\begin{table}[htbp]
+\centering
+\caption{Curvas de aprendizaje en \texttt{holdout\_10k} ($5$ semillas desde \texttt{quantum\_pool\_5k}) comparando arquitecturas evolucionadas (GA-PQK y GA-FQK) frente al control clásico SVM RBF en el régimen de datos escasos ($N_{\mathrm{train}} \in \{100, 200\}$) y en el régimen cuántico comparable ($N_{\mathrm{train}} \in \{1\,000, 2\,000\}$).}
+\label{tab:exp04_learning_curves}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llccccc}
+\toprule
+$N_{\mathrm{train}}$ & Modelo & ROC-AUC & Exactitud (\%) & Brier & SV (\%) & $t_{\mathrm{on}}$ (s) \\
+\midrule
+$100$  & GA-PQK Pareto-2D (rodilla) & $\mathbf{0.8190 \pm 0.0045}$ & $\mathbf{74.78 \pm 0.83}$ & $\mathbf{0.1759}$ & $97.6$ & $0.305$ \\
+$100$  & GA-PQK Pareto-3D (rodilla) & $0.8170 \pm 0.0049$ & $74.60 \pm 0.81$ & $0.1776$ & $90.8$ & $0.244$ \\
+$100$  & GA-FQK Monoobjetivo        & $0.8047 \pm 0.0148$ & $73.76 \pm 2.05$ & $0.1829$ & $92.4$ & $0.257$ \\
+$100$  & GA-FQK Pareto-3D (rodilla) & $0.7975 \pm 0.0109$ & $73.07 \pm 2.15$ & $0.1892$ & $100.0$ & $0.136$ \\
+$100$  & SVM RBF clásico            & $0.7966 \pm 0.0457$ & $71.08 \pm 4.37$ & $0.1855$ & $86.0$ & $\mathbf{0.031}$ \\
+$100$  & GA-PQK Monoobjetivo        & $0.7959 \pm 0.0120$ & $73.30 \pm 1.50$ & $0.1839$ & $85.0$ & $0.309$ \\
+\midrule
+$200$  & GA-PQK Monoobjetivo        & $\mathbf{0.8184 \pm 0.0088}$ & $74.98 \pm 1.21$ & $0.1734$ & $64.9$ & $0.322$ \\
+$200$  & GA-PQK Pareto-3D (rodilla) & $0.8179 \pm 0.0053$ & $\mathbf{75.16 \pm 0.67}$ & $\mathbf{0.1729}$ & $78.7$ & $0.253$ \\
+$200$  & GA-PQK Pareto-2D (rodilla) & $0.8167 \pm 0.0062$ & $74.81 \pm 1.00$ & $0.1736$ & $75.4$ & $0.319$ \\
+$200$  & GA-FQK Monoobjetivo        & $0.8150 \pm 0.0037$ & $74.58 \pm 0.68$ & $0.1758$ & $86.8$ & $0.294$ \\
+$200$  & SVM RBF clásico            & $0.8057 \pm 0.0318$ & $73.77 \pm 2.75$ & $0.1786$ & $64.2$ & $\mathbf{0.046}$ \\
+$200$  & GA-FQK Pareto-3D (rodilla) & $0.8017 \pm 0.0079$ & $74.11 \pm 0.96$ & $0.1814$ & $83.4$ & $0.177$ \\
+\midrule
+$1\,000$ & SVM RBF clásico            & $\mathbf{0.8423 \pm 0.0034}$ & $\mathbf{76.92 \pm 0.25}$ & $\mathbf{0.1594}$ & $53.9$ & $\mathbf{0.189}$ \\
+$1\,000$ & GA-PQK Monoobjetivo        & $0.8353 \pm 0.0027$ & $76.48 \pm 0.21$ & $0.1623$ & $52.1$ & $0.422$ \\
+$1\,000$ & GA-PQK Pareto-2D (rodilla) & $0.8352 \pm 0.0024$ & $76.23 \pm 0.35$ & $0.1635$ & $55.7$ & $0.422$ \\
+$1\,000$ & GA-PQK Pareto-3D (rodilla) & $0.8289 \pm 0.0011$ & $75.99 \pm 0.17$ & $0.1662$ & $56.3$ & $0.350$ \\
+$1\,000$ & GA-FQK Pareto-3D (rodilla) & $0.8247 \pm 0.0042$ & $76.08 \pm 0.34$ & $0.1676$ & $58.4$ & $0.483$ \\
+$1\,000$ & GA-FQK Monoobjetivo        & $0.8245 \pm 0.0011$ & $75.18 \pm 0.26$ & $0.1708$ & $59.8$ & $0.610$ \\
+\midrule
+$2\,000$ & SVM RBF clásico            & $\mathbf{0.8465 \pm 0.0020}$ & $\mathbf{77.13 \pm 0.12}$ & $\mathbf{0.1570}$ & $51.7$ & $\mathbf{0.387}$ \\
+$2\,000$ & GA-PQK Monoobjetivo        & $0.8368 \pm 0.0025$ & $76.70 \pm 0.26$ & $0.1614$ & $51.3$ & $0.577$ \\
+$2\,000$ & GA-PQK Pareto-2D (rodilla) & $0.8361 \pm 0.0012$ & $76.48 \pm 0.24$ & $0.1626$ & $53.4$ & $0.577$ \\
+$2\,000$ & GA-PQK Pareto-3D (rodilla) & $0.8300 \pm 0.0006$ & $76.04 \pm 0.34$ & $0.1660$ & $55.9$ & $0.497$ \\
+$2\,000$ & GA-FQK Pareto-3D (rodilla) & $0.8281 \pm 0.0026$ & $76.26 \pm 0.20$ & $0.1665$ & $57.0$ & $0.925$ \\
+$2\,000$ & GA-FQK Monoobjetivo        & $0.8278 \pm 0.0021$ & $75.22 \pm 0.27$ & $0.1695$ & $56.0$ & $1.067$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}

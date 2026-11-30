@@ -1,0 +1,22 @@
+\begin{table}[htbp]
+\centering
+\caption{Ablación evolutiva de modos de optimización sobre SUSY ($n=8$ qubits, población $40$, $200$ generaciones sin parada temprana, $5$ semillas) frente a búsqueda aleatoria de presupuesto emparejado ($8\,000$ evaluaciones/semilla). Se reportan media $\pm$ desviación estándar para ROC-AUC de validación interna, hipervolumen normalizado 2D/3D, complejidad élite ($d_{\mathrm{tr}}$, $n_{\mathrm{CX}}$), tasa de acierto de caché canónica y tiempo \textit{offline} por corrida.}
+\label{tab:exp04_evolution_ablation}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llccccccc}
+\toprule
+Núcleo & Modo & $\text{AUC}_{\mathrm{val}}$ & $\mathrm{HV}_{2\mathrm{D}}$ & $\mathrm{HV}_{3\mathrm{D}}$ & $d_{\mathrm{tr}}^{\text{élite}}$ & $n_{\mathrm{CX}}^{\text{élite}}$ & Caché (\%) & $t_{\text{evol}}$ (s) \\
+\midrule
+FQK & Monoobjetivo ($m=0$)  & $0.8718 \pm 0.0090$ & $0.6472 \pm 0.0564$ & $0.5899 \pm 0.0921$ & $7.8 \pm 4.2$  & $5.6 \pm 4.3$  & $72.9$ & $95.7 \pm 11.1$ \\
+FQK & Pareto 2D ($m=1$)     & $0.8702 \pm 0.0095$ & $\mathbf{0.7178 \pm 0.0156}$ & $\mathbf{0.7178 \pm 0.0157}$ & $\mathbf{2.2 \pm 1.1}$ & $\mathbf{0.0 \pm 0.0}$ & $82.5$ & $\mathbf{62.0 \pm 8.0}$ \\
+FQK & Pareto 3D ($m=2$)     & $0.8684 \pm 0.0088$ & $0.7118 \pm 0.0168$ & $0.7117 \pm 0.0167$ & $4.0 \pm 1.2$  & $0.6 \pm 1.3$  & $76.5$ & $72.8 \pm 18.2$ \\
+FQK & Búsqueda aleatoria    & $0.8655 \pm 0.0094$ & $0.6067 \pm 0.0179$ & $0.5041 \pm 0.0158$ & $19.2 \pm 3.4$ & $14.8 \pm 1.1$ & $0.0$  & $317.1 \pm 3.5$ \\
+\midrule
+PQK & Monoobjetivo ($m=0$)  & $0.8631 \pm 0.0154$ & $0.6290 \pm 0.0262$ & $0.5683 \pm 0.0439$ & $8.0 \pm 1.9$  & $5.8 \pm 3.4$  & $70.3$ & $95.4 \pm 26.2$ \\
+PQK & Pareto 2D ($m=1$)     & $0.8631 \pm 0.0110$ & $\mathbf{0.7015 \pm 0.0213}$ & $0.6988 \pm 0.0207$ & $4.2 \pm 1.3$  & $2.2 \pm 2.3$  & $80.4$ & $\mathbf{69.1 \pm 11.9}$ \\
+PQK & Pareto 3D ($m=2$)     & $0.8612 \pm 0.0139$ & $0.7004 \pm 0.0304$ & $\mathbf{0.7002 \pm 0.0303}$ & $\mathbf{3.0 \pm 2.2}$ & $\mathbf{0.8 \pm 1.8}$ & $74.6$ & $69.2 \pm 20.1$ \\
+PQK & Búsqueda aleatoria    & $0.8605 \pm 0.0140$ & $0.5940 \pm 0.0227$ & $0.4909 \pm 0.0200$ & $19.6 \pm 4.5$ & $16.0 \pm 0.0$ & $0.0$  & $319.5 \pm 4.2$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}

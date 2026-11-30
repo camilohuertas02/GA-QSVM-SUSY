@@ -88,7 +88,83 @@ Un hallazgo metodológico adicional emerge en la ablación de balanceo muestral 
 
 En conjunto, el Experimento~3 demuestra que los \textit{ansätze} fijos imponen un techo estructural claro sobre SUSY: el entrelazamiento rígido degrada la geometría del núcleo, mientras que el circuito separable óptimo carece de interacciones entre qubits para capturar correlaciones cinemáticas multivariadas (como $\Delta\phi$ acoplado a $p_T$ y $E_T^{\mathrm{miss}}$). Esto fundamenta directamente la búsqueda evolutiva multiobjetivo de arquitecturas adaptadas a la física del problema.
 
-\subsection{Optimización Evolutiva Multiobjetivo (GA-QSVM)}
+\subsection{Ablación Evolutiva: Monoobjetivo frente a Pareto 2D, Pareto 3D y Búsqueda Aleatoria}
 \label{subsec:exp04_ga_pareto}
 
-\textit{[Pendiente de resultados de la corrida oficial del Experimento 4: comparación de \texttt{opt\_mode=0} frente a NSGA-II 2D y 3D, hipervolumen, búsqueda aleatoria emparejada y ganancia sobre la frontera estática de la Figura~\ref{fig:exp03_complexity}.]}
+La corrida oficial del Experimento~4 ($30$ evoluciones completas de $200$ generaciones más $10$ búsquedas aleatorias emparejadas, evaluación sellada sobre los $10\,000$ eventos de \texttt{holdout\_10k}, auditoría geométrica y curvas de aprendizaje) se completó en $753.72\text{ s}$ ($12.56\text{ min}$) sobre $28$ trabajadores efectivos (\texttt{BLAS=1}, verificación íntegra de los cuatro resúmenes SHA-256). La Tabla~\ref{tab:exp04_evolution_ablation} y las Figuras~\ref{fig:exp04_pareto_front} y~\ref{fig:exp04_convergence} resumen la dinámica evolutiva a lo largo de las $200$ generaciones.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{fig01_pareto_front_evolution.pdf}
+    \caption{Evolución del Frente de Pareto en las proyecciones $(\text{ROC-AUC}_{\mathrm{val}}, d_{\mathrm{tr}})$ codificada por $n_{\mathrm{CX}}$ y $(\text{ROC-AUC}_{\mathrm{val}}, n_{\mathrm{CX}})$ comparando los modos monoobjetivo ($m=0$), Pareto 2D ($m=1$) y Pareto 3D ($m=2$) para FQK y PQK.}
+    \label{fig:exp04_pareto_front}
+\end{figure}
+
+Los resultados confirman que la presión selectiva multiobjetivo comprime drásticamente la topología de los circuitos sin sacrificar capacidad predictiva de validación:
+\begin{enumerate}
+    \item \textbf{Compresión estructural y dominio de hipervolumen:} en FQK, Pareto 2D reduce la profundidad élite media en un $-71.8\%$ ($7.8 \rightarrow 2.2$) y elimina por completo las compuertas entrelazantes ($5.6 \rightarrow 0.0$) frente a $m=0$, elevando $\mathrm{HV}_{2\mathrm{D}}$ en $+10.9\%$ ($0.6472 \rightarrow 0.7178$) y $\mathrm{HV}_{3\mathrm{D}}$ en $+21.7\%$ ($0.5899 \rightarrow 0.7178$; $+42.4\%$ frente a búsqueda aleatoria, $0.5041$). Pareto 3D alcanza una reducción de $-48.7\%$ en profundidad ($4.0$) y $-89.3\%$ en $n_{\mathrm{CX}}$ ($0.6$), manteniendo soluciones entrelazadas compactas en el frente ($\mathrm{HV}_{3\mathrm{D}} = 0.7117$). En PQK, Pareto 3D logra la compresión más pronunciada: $-62.5\%$ en profundidad ($8.0 \rightarrow 3.0$, $-84.7\%$ frente a búsqueda aleatoria $19.6$) y $-86.2\%$ en $n_{\mathrm{CX}}$ ($5.8 \rightarrow 0.8$, $-95.0\%$ frente a $16.0$), impulsando $\mathrm{HV}_{3\mathrm{D}}$ en $+23.2\%$ frente a $m=0$ ($0.5683 \rightarrow 0.7002$) y $+42.6\%$ frente a búsqueda aleatoria ($0.4909$).
+    \item \textbf{Superioridad evolutiva y eficiencia de búsqueda:} la búsqueda aleatoria, pese a evaluar $8\,000$ circuitos únicos por semilla, queda atrapada en arquitecturas infladas ($d_{\mathrm{tr}} \approx 19.2\text{--}19.6$, $n_{\mathrm{CX}} \approx 14.8\text{--}16.0$) con menor aptitud de validación y el peor hipervolumen. Gracias a la convergencia elitista y la caché canónica (tasa global de acierto del $76.20\%$: $182\,873$ aciertos frente a $57\,127$ evaluaciones únicas en $240\,000$ consultas), las corridas de Pareto 2D/3D requieren entre $62.0\text{ s}$ y $72.8\text{ s}$ por semilla —entre $4.36\times$ y $5.12\times$ más rápidas que la búsqueda aleatoria ($317.1\text{--}319.5\text{ s}$)— con un tiempo de pared agregado de $127.39\text{ s}$ ($2\,320.47\text{ s}$ CPU-equiv.) para las $30$ corridas GA frente a $412.28\text{ s}$ ($2\,030.05\text{ s}$ CPU-equiv.) para las $10$ corridas aleatorias.
+\end{enumerate}
+
+\input{tables/tab_exp04_evolution_ablation}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{fig02_convergence_and_hypervolume.pdf}
+    \caption{Curvas de convergencia multi-semilla (media $\pm$ desviación estándar a lo largo de $200$ generaciones) para $\text{ROC-AUC}_{\mathrm{val}}$, profundidad transpilada $d_{\mathrm{tr}}$, conteo de entrelazadores $n_{\mathrm{CX}}$ e hipervolumen 2D/3D bajo $m \in \{0, 1, 2\}$ y búsqueda aleatoria emparejada.}
+    \label{fig:exp04_convergence}
+\end{figure}
+
+\subsection{Generalización en \texttt{holdout\_10k} y Ganancia sobre \textit{Ansätze} Fijos}
+\label{subsec:exp04_holdout_benchmark}
+
+Al evaluar los $19$ circuitos congelados representativos en el conjunto sellado \texttt{holdout\_10k} bajo protocolo justo ($N_{\mathrm{train}}=1\,000$, cinco semillas, Tabla~\ref{tab:exp04_holdout_benchmark} y Figura~\ref{fig:exp04_holdout}), el diseño evolutivo rompe de forma contundente el techo estructural observado en el Experimento~3:
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{fig03_holdout_benchmark_comparison.pdf}
+    \caption{Desempeño final en \texttt{holdout\_10k} ($N_{\mathrm{train}}=1\,000$, intervalos \textit{bootstrap} al $95\%$) comparando los circuitos evolucionados ($m=0$, Pareto 2D y Pareto 3D), la búsqueda aleatoria y el control clásico SVM RBF, anotando las brechas de generalización.}
+    \label{fig:exp04_holdout}
+\end{figure}
+
+\begin{enumerate}
+    \item \textbf{Salto sobre los \textit{ansätze} fijos del Experimento~3:} en PQK, el mejor modelo evolucionado (\texttt{ga\_pqk\_single\_obj\_best}, $d_{\mathrm{tr}}=8, n_{\mathrm{CX}}=7$) eleva el ROC-AUC de $0.8081$ a $0.8353 \pm 0.0027$ ($+0.0272$) y la exactitud de $74.22\%$ a $76.48 \pm 0.21\%$ ($+2.26\text{ pp}$), mejorando además la calibración probabilística (Brier $0.1780 \rightarrow 0.1623$). De forma notable, la prueba pareada exacta de McNemar confirma que \texttt{ga\_pqk\_single\_obj\_best} ($76.66\%$ en la evaluación puntual pareada, IC $95\%$ $[75.82, 77.49]\%$; ROC-AUC $0.8393\;[0.8315, 0.8470]$) resulta \textbf{estadísticamente indistinguible del control clásico SVM RBF} ($77.05\%$, $p = 0.1979$). Por su parte, la rodilla de Pareto 2D (\texttt{ga\_pqk\_pareto2d\_knee}, $d_{\mathrm{tr}}=5, n_{\mathrm{CX}}=6$) iguala prácticamente el ROC-AUC ($0.8352 \pm 0.0024$, exactitud $76.23\%$) con $37.5\%$ menos profundidad y menor brecha de generalización ($0.0437$ frente a $0.0469$), mientras que la arquitectura extrema de una sola capa (\texttt{ga\_pqk\_pareto3d\_shallow}, $d_{\mathrm{tr}}=1, n_{\mathrm{CX}}=0$, solo $8$ compuertas) alcanza $0.8299$ de ROC-AUC y $76.23\%$ de exactitud ($+2.01\text{ pp}$ sobre el mejor \textit{ansatz} fijo).
+    \item \textbf{Regularización por parsimonia en FQK (Pareto 3D vence a $m=0$):} mientras el GA monoobjetivo sobre FQK ($d_{\mathrm{tr}}=7, n_{\mathrm{CX}}=4$) presenta la mayor brecha de sobreajuste ($\Delta_{\mathrm{gen}} = 0.0574$) y obtiene $\text{ROC-AUC} = 0.8245$ ($75.18\%$), la presión tridimensional de Pareto 3D produce el mejor clasificador FQK global (\texttt{ga\_fqk\_pareto3d\_max\_perf}, $d_{\mathrm{tr}}=6, n_{\mathrm{CX}}=3$: $\text{ROC-AUC} = 0.8310 \pm 0.0020$, $+0.0265$ sobre el Experimento~3; exactitud $76.00\%$, $+3.30\text{ pp}$; McNemar $p = 0.0016$ frente a $m=0$) y la mayor exactitud FQK en \texttt{ga\_fqk\_pareto3d\_knee} ($76.08\%$ con $d_{\mathrm{tr}}=3, n_{\mathrm{CX}}=0$, $+3.38\text{ pp}$ frente al Experimento~3 y $p = 1.28\times 10^{-5}$ frente a $m=0$). Incluso el circuito de profundidad unitaria \texttt{ga\_fqk\_pareto2d\_shallow} ($d_{\mathrm{tr}}=1, n_{\mathrm{CX}}=0$) reduce la brecha de generalización a $0.0331$ y supera significativamente al monoobjetivo ($75.98\%$ frente a $75.18\%$, $p = 0.0042$).
+    \item \textbf{Derrota consistente de la búsqueda aleatoria:} los mejores circuitos aleatorios en FQK ($0.8220$, $75.27\%$) y PQK ($0.8281$, $75.82\%$) exhiben entre $2.5\times$ y $20\times$ mayor profundidad que los miembros de Pareto, mayores brechas de generalización ($0.0532\text{--}0.0582$) y mayor latencia \textit{online} ($0.609\text{--}0.702\text{ s}$ frente a $0.347\text{--}0.515\text{ s}$).
+\end{enumerate}
+
+\input{tables/tab_exp04_holdout_benchmark}
+
+\subsection{Reversión de la Concentración del Kernel y Anatomía Cinemática}
+\label{subsec:exp04_geometry_anatomy}
+
+La Tabla~\ref{tab:exp04_kernel_geometry} y la Figura~\ref{fig:exp04_geometry} explican físicamente la recuperación de desempeño observada en \texttt{holdout\_10k}. En el Experimento~3, los circuitos fijos de FQK sufrían un colapso geométrico casi total ($\mathrm{Var}(K_{i\neq j})$ hasta $1.85\times 10^{-5}$, rango efectivo medio $r_{\mathrm{eff}} = 362.1/400$, fracción de vectores de soporte de $94.5\text{--}100\%$ y $\overline{\mathrm{cKTA}} = 0.0596$). La búsqueda evolutiva revierte por completo esta patología: en todos los representantes evolucionados de FQK, la varianza fuera de diagonal se estabiliza en $\mathrm{Var}(K_{i\neq j}) \in [0.0337, 0.0603]$ (tres órdenes de magnitud por encima del mínimo fijo), el rango efectivo cae en un factor $15.2\times$ (media de $23.84$, llegando a $14.69$ en \texttt{ga\_fqk\_pareto3d\_max\_perf}), los vectores de soporte descienden al rango saludable de $58.4\text{--}62.2\%$ y el alineamiento centrado $\mathrm{cKTA}$ se triplica (media $0.1844$, pico $0.2064$). En PQK, la evolución eleva el $\overline{\mathrm{cKTA}}$ en un factor $3.67\times$ (de $0.0785$ a $0.2878$) concentrando entre el $82.5\%$ y el $92.7\%$ de la energía espectral en los cinco mayores valores propios ($r_{\mathrm{eff}} \in [3.87, 6.52]$).
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{fig04_evolved_kernel_geometry_and_anatomy.pdf}
+    \caption{Geometría espectral del kernel ($\mathrm{Var}(K_{i\neq j})$, $\mathrm{cKTA}$ y rango efectivo $r_{\mathrm{eff}}$) junto al mapa de calor de asignación de rotaciones y entrelazamiento sobre las ocho observables cinemáticas crudas de SUSY para las arquitecturas evolucionadas.}
+    \label{fig:exp04_geometry}
+\end{figure}
+
+Desde el punto de vista estructural, la anatomía por observable cinemática revela dos patrones relevantes. Primero, los mejores representantes con entrelazamiento selectivo (\texttt{ga\_pqk\_single\_obj\_best} con $n_{\mathrm{CX}}=7$, \texttt{ga\_pqk\_pareto2d\_knee} con $n_{\mathrm{CX}}=6$ y \texttt{ga\_fqk\_pareto3d\_max\_perf} con $n_{\mathrm{CX}}=3$) concentran sus puertas $\mathrm{CX}$ preferentemente en los qubits asociados al momento transverso y a la energía transversa faltante ($p_{T,1}$, $E_T^{\mathrm{miss}}$, $p_{T,2}$ y $\phi_2$), precisamente las variables de mayor poder discriminante identificadas en la Sección~\ref{sec:caracterizacion}, aportando $+0.0054$ a $+0.0063$ de ROC-AUC respecto a los circuitos puramente separables del mismo frente. Segundo, el operador de cruce y normalización de \texttt{QOOP} permite redistribuir las ocho rotaciones parametrizadas de forma no uniforme sobre subconjuntos de qubits, logrando mapas sumamente expresivos con apenas $8\text{--}18$ compuertas nativas. Como observación transparente del catálogo de frentes agregados, los frentes 2D y 3D en PQK convergen hacia cardinalidades compactas donde coinciden algunos roles extremos (\textit{rodilla} con \textit{máximo desempeño} y \textit{superficial} con \textit{mínimo} $n_{\mathrm{CX}}$), mientras que en FQK el frente 3D conserva cuatro topologías claramente escalonadas entre $(d_{\mathrm{tr}}=2, n_{\mathrm{CX}}=0)$ y $(d_{\mathrm{tr}}=6, n_{\mathrm{CX}}=3)$, conformando un banco de pruebas ideal para la inyección de ruido NISQ en la Sección~\ref{sec:resiliencia_nisq}.
+
+\input{tables/tab_exp04_kernel_geometry}
+
+\subsection{Curvas de Aprendizaje en el Régimen de Datos Escasos y Costo Computacional}
+\label{subsec:exp04_learning_curves}
+
+La Tabla~\ref{tab:exp04_learning_curves} y la Figura~\ref{fig:exp04_learning} contrastan el escalamiento de los circuitos evolucionados frente al control clásico SVM RBF entre $N_{\mathrm{train}} = 100$ y $N_{\mathrm{train}} = 2\,000$ sobre \texttt{holdout\_10k}.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{fig05_evolved_learning_curves.pdf}
+    \caption{Curvas de aprendizaje sobre \texttt{holdout\_10k} ($N_{\mathrm{train}} \in \{100, 200, 400, 800, 1\,000, 2\,000\}$, $5$ semillas) para los circuitos evolucionados GA-PQK y GA-FQK frente al SVM RBF clásico.}
+    \label{fig:exp04_learning}
+\end{figure}
+
+El resultado más notable emerge en el régimen de datos escasos ($N_{\mathrm{train}} \in \{100, 200\}$): cuando el volumen de entrenamiento es limitado, el SVM RBF clásico sufre alta inestabilidad ($0.7966 \pm 0.0457$ de ROC-AUC y $71.08 \pm 4.37\%$ de exactitud en $N=100$), mientras que las arquitecturas compactas de Pareto en PQK exhiben un sesgo inductivo significativamente más favorable y estable. En $N=100$, \texttt{ga\_pqk\_pareto2d\_knee} alcanza $\text{ROC-AUC} = 0.8190 \pm 0.0045$ ($+0.0224$) y $74.78 \pm 0.83\%$ de exactitud ($+3.70\text{ pp}$, con una desviación estándar $\sim 10\times$ menor que RBF), y \texttt{ga\_pqk\_pareto3d\_knee} logra $0.8170 \pm 0.0049$ ($74.60 \pm 0.81\%$, $+3.52\text{ pp}$). En $N=200$, las tres variantes de GA-PQK ($0.8167\text{--}0.8184$ de ROC-AUC, $74.81\text{--}75.16\%$) mantienen la ventaja sobre el control clásico ($0.8057 \pm 0.0318$, $73.77 \pm 2.75\%$). A partir de $N \ge 400$, el SVM RBF clásico recupera progresivamente el liderazgo hasta alcanzar $0.8465$ ($77.13\%$) en $N=2\,000$, frente a $0.8368$ ($76.70\%$, $-0.43\text{ pp}$) de \texttt{ga\_pqk\_single\_obj} y $0.8361$ ($76.48\%$) de \texttt{ga\_pqk\_pareto2d\_knee}.
+
+\input{tables/tab_exp04_learning_curves}
+
+En el eje de costo computacional \textit{online} (medido secuencialmente en un solo hilo sobre $N_{\mathrm{train}} = 1\,000 \rightarrow 10\,000$), los circuitos compactos de Pareto 3D reducen en más de un factor $2\times$ el tiempo de simulación de estado frente al monoobjetivo ($0.067\text{--}0.076\text{ s}$ frente a $0.152\text{ s}$ en PQK; $0.092\text{--}0.104\text{ s}$ frente a $0.238\text{ s}$ en FQK), completando todo el ciclo de entrenamiento e inferencia en $0.347\text{--}0.357\text{ s}$ para GA-PQK Pareto-3D frente a $0.189\text{ s}$ del SVM RBF clásico. En $N = 2\,000$, GA-PQK Pareto-3D ($0.497\text{ s}$) resulta además $2.35\times$ más veloz que el mejor circuito fijo PQK del Experimento~3 ($1.17\text{ s}$) y casi el doble de rápido que GA-FQK ($0.925\text{--}1.067\text{ s}$), consolidando el compromiso entre generalización, parsimonia topológica y eficiencia computacional.
