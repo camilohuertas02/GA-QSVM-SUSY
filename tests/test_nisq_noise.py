@@ -30,6 +30,8 @@ from ga_qsvm.experiments.nisq_noise import (
     EXPERIMENT_NAME,
     ExactNISQDensityMatrixEngine,
     NoiseChannelConfig,
+    _load_exp04_offline_timings,
+    _plot_fig05_noise_aware_ga_vs_pareto,
     apply_bitstring_readout_confusion,
     apply_coherent_error_to_circuit,
     apply_readout_noise_fqk,
@@ -559,10 +561,77 @@ def test_end_to_end_dry_run_smoke_and_zero_absolute_paths(tmp_path: Path, monkey
         json.dumps({"experiment": "mock-exp04", "representatives": reps}, indent=2),
         encoding="utf-8",
     )
+    mock_exp04_summary = {
+        "experiment": "exp04-ga-qsvm-pareto",
+        "ga_config": {"population_size": 40, "num_generations": 200},
+        "timings": {
+            "offline_search": {
+                "by_kernel_mode": {
+                    "fqk": {
+                        "single_obj": {
+                            "n_seeds": 5,
+                            "evolution_time_s_mean": 96.0,
+                            "evolution_time_s_std": 5.0,
+                            "mean_generation_time_s_mean": 0.48,
+                            "n_unique_evaluated_mean": 2100.0,
+                            "cache_hit_rate_mean": 0.73,
+                        },
+                        "pareto_2d": {
+                            "n_seeds": 5,
+                            "evolution_time_s_mean": 62.0,
+                            "evolution_time_s_std": 4.0,
+                            "mean_generation_time_s_mean": 0.31,
+                            "n_unique_evaluated_mean": 1400.0,
+                            "cache_hit_rate_mean": 0.82,
+                        },
+                        "pareto_3d": {
+                            "n_seeds": 5,
+                            "evolution_time_s_mean": 72.0,
+                            "evolution_time_s_std": 6.0,
+                            "mean_generation_time_s_mean": 0.36,
+                            "n_unique_evaluated_mean": 1880.0,
+                            "cache_hit_rate_mean": 0.76,
+                        },
+                    },
+                    "pqk": {
+                        "single_obj": {
+                            "n_seeds": 5,
+                            "evolution_time_s_mean": 95.0,
+                            "evolution_time_s_std": 8.0,
+                            "mean_generation_time_s_mean": 0.475,
+                            "n_unique_evaluated_mean": 2300.0,
+                            "cache_hit_rate_mean": 0.71,
+                        },
+                        "pareto_2d": {
+                            "n_seeds": 5,
+                            "evolution_time_s_mean": 69.0,
+                            "evolution_time_s_std": 5.0,
+                            "mean_generation_time_s_mean": 0.345,
+                            "n_unique_evaluated_mean": 1560.0,
+                            "cache_hit_rate_mean": 0.80,
+                        },
+                        "pareto_3d": {
+                            "n_seeds": 5,
+                            "evolution_time_s_mean": 70.0,
+                            "evolution_time_s_std": 7.0,
+                            "mean_generation_time_s_mean": 0.35,
+                            "n_unique_evaluated_mean": 2030.0,
+                            "cache_hit_rate_mean": 0.75,
+                        },
+                    },
+                }
+            }
+        },
+    }
+    (exp04_dir / "exp04_summary.json").write_text(
+        json.dumps(mock_exp04_summary, indent=2),
+        encoding="utf-8",
+    )
 
-    # Mock W&B module to verify taxonomy + artifact upload without network
+    # Mock W&B module to verify taxonomy + artifact upload + Subgroup 4 timing summaries without network
     logged_runs: list[str] = []
     logged_artifacts: list[str] = []
+    logged_summaries: dict[str, dict[str, Any]] = {}
 
     class _FakeArtifact:
         def __init__(self, name: str, type: str, metadata: dict[str, Any] | None = None) -> None:
@@ -577,6 +646,11 @@ def test_end_to_end_dry_run_smoke_and_zero_absolute_paths(tmp_path: Path, monkey
             self.files.append(name or path)
 
     class _FakeRun:
+        def __init__(self, run_name: str) -> None:
+            self.name = run_name
+            self.summary: dict[str, Any] = {}
+            logged_summaries[run_name] = self.summary
+
         def log_artifact(self, art: _FakeArtifact) -> None:
             logged_artifacts.append(art.name)
 
@@ -593,8 +667,9 @@ def test_end_to_end_dry_run_smoke_and_zero_absolute_paths(tmp_path: Path, monkey
 
         @staticmethod
         def init(**kwargs: Any) -> _FakeRun:
-            logged_runs.append(str(kwargs["name"]))
-            return _FakeRun()
+            run_name = str(kwargs["name"])
+            logged_runs.append(run_name)
+            return _FakeRun(run_name)
 
         @staticmethod
         def log(payload: dict[str, Any]) -> None:
@@ -640,6 +715,95 @@ def test_end_to_end_dry_run_smoke_and_zero_absolute_paths(tmp_path: Path, monkey
         _assert_no_absolute_paths(csv_p.read_text(encoding="utf-8"), context=csv_p.name)
         _assert_no_absolute_paths(tex_p.read_text(encoding="utf-8"), context=tex_p.name)
 
+    # Verify timing CSVs exist and have ZERO absolute paths
+    for extra_csv in (
+        "online_timing_clean_single_thread.csv",
+        "noise_aware_ga_per_seed.csv",
+        "noise_aware_ga_history.csv",
+    ):
+        extra_p = out_dir / "tables" / extra_csv
+        assert extra_p.is_file() and extra_p.stat().st_size > 0
+        _assert_no_absolute_paths(extra_p.read_text(encoding="utf-8"), context=extra_csv)
+
+    # 1. Verify online timing columns in table01 & table02
+    online_timing_cols = (
+        "density_matrix_time_s",
+        "statevector_time_s",
+        "kernel_time_s",
+        "fit_time_s",
+        "predict_time_s",
+        "total_online_time_s",
+    )
+    t1_df = pd.read_csv(out_dir / "tables" / "table01_mechanistic_noise_sweeps.csv")
+    t2_df = pd.read_csv(out_dir / "tables" / "table02_combined_nisq_and_crossover.csv")
+    for df_name, df_tbl in (("table01", t1_df), ("table02", t2_df)):
+        for base_col in online_timing_cols:
+            for suffix in ("_mean", "_std"):
+                col = f"{base_col}{suffix}"
+                assert col in df_tbl.columns, f"Missing {col} in {df_name}"
+                vals = df_tbl[col].to_numpy(dtype=np.float64)
+                assert np.all(np.isfinite(vals)), f"Non-finite values in {df_name}.{col}"
+                assert np.all(vals >= 0.0), f"Negative values in {df_name}.{col}"
+
+        rbf_rows = df_tbl[df_tbl["model_id"] == "classical_rbf"]
+        assert not rbf_rows.empty
+        assert np.all(rbf_rows["density_matrix_time_s_mean"].to_numpy() == 0.0)
+        assert np.all(rbf_rows["statevector_time_s_mean"].to_numpy() == 0.0)
+        assert np.all(rbf_rows["kernel_time_s_mean"].to_numpy() == 0.0)
+
+    # Inactive quantum paths must be strictly 0.0
+    t2_q_ideal = t2_df[(t2_df["model_id"] != "classical_rbf") & (t2_df["lambda_intensity"] == 0.0)]
+    t2_q_noisy = t2_df[(t2_df["model_id"] != "classical_rbf") & (t2_df["lambda_intensity"] > 0.0)]
+    assert not t2_q_ideal.empty and not t2_q_noisy.empty
+    assert np.all(t2_q_ideal["density_matrix_time_s_mean"].to_numpy() == 0.0)
+    assert np.all(t2_q_ideal["statevector_time_s_mean"].to_numpy() > 0.0)
+    assert np.all(t2_q_noisy["statevector_time_s_mean"].to_numpy() == 0.0)
+    assert np.all(t2_q_noisy["density_matrix_time_s_mean"].to_numpy() > 0.0)
+
+    t1_q_depol_noisy = t1_df[
+        (t1_df["channel"] == "depolarizing")
+        & (t1_df["noise_intensity"] > 0.0)
+        & (t1_df["model_id"] != "classical_rbf")
+    ]
+    t1_q_coh_noisy = t1_df[
+        (t1_df["channel"] == "coherent_multiplicative")
+        & (t1_df["noise_intensity"] > 0.0)
+        & (t1_df["model_id"] != "classical_rbf")
+    ]
+    assert np.all(t1_q_depol_noisy["statevector_time_s_mean"].to_numpy() == 0.0)
+    assert np.all(t1_q_depol_noisy["density_matrix_time_s_mean"].to_numpy() > 0.0)
+    assert np.all(t1_q_coh_noisy["density_matrix_time_s_mean"].to_numpy() == 0.0)
+    assert np.all(t1_q_coh_noisy["statevector_time_s_mean"].to_numpy() > 0.0)
+
+    # 2. Verify offline timing columns & Exp 4 normalized cost ratios in table05 + history
+    t5_df = pd.read_csv(out_dir / "tables" / "table05_noise_aware_ga_ablation.csv")
+    for col in ("evolution_time_s_mean", "evolution_time_s_std", "mean_generation_time_s_mean"):
+        assert col in t5_df.columns
+        vals = t5_df[col].to_numpy(dtype=np.float64)
+        assert np.all(np.isfinite(vals)) and np.all(vals >= 0.0)
+
+    na_rows = t5_df[t5_df["family"].isin({"noise_aware_single", "noise_aware_pareto3d"})]
+    assert len(na_rows) == 4
+    exp04_budget = 40 * 200
+    exp05_budget = 4 * 2
+    for _, row in na_rows.iterrows():
+        k = str(row["kernel"])
+        e4_p3d = 72.0 if k == "fqk" else 70.0
+        evo_mean = float(row["evolution_time_s_mean"])
+        assert evo_mean > 0.0
+        assert float(row["mean_generation_time_s_mean"]) > 0.0
+        assert 0.0 <= float(row["cache_hit_rate_mean"]) <= 1.0
+        expected_ratio_run = evo_mean / e4_p3d
+        expected_ratio_eval = (evo_mean / exp05_budget) / (e4_p3d / exp04_budget)
+        assert math.isclose(float(row["compute_cost_ratio_per_run"]), expected_ratio_run, rel_tol=1e-6)
+        assert math.isclose(float(row["compute_cost_ratio_per_eval"]), expected_ratio_eval, rel_tol=1e-6)
+
+    na_hist_df = pd.read_csv(out_dir / "tables" / "noise_aware_ga_history.csv")
+    for hcol in ("generation_time_s", "evolution_time_s", "mean_generation_time_s", "n_unique_evaluated", "cache_hit_rate"):
+        assert hcol in na_hist_df.columns
+        vals = na_hist_df[hcol].to_numpy(dtype=np.float64)
+        assert np.all(np.isfinite(vals)) and np.all(vals >= 0.0)
+
     # Verify all 5 figures (PDF + PNG)
     expected_figs = [
         "fig01_mechanistic_noise_curves",
@@ -677,10 +841,130 @@ def test_end_to_end_dry_run_smoke_and_zero_absolute_paths(tmp_path: Path, monkey
     assert summary["dataset_integrity"]["all_checksums_verified"] is True
     assert len(summary["fqk_swap_vs_compute_uncompute"]) >= 1
 
-    # Verify W&B taxonomy & artifact upload
+    # 3. Verify structured timings block in exp05_summary.json
+    assert "timings" in summary
+    timings = summary["timings"]
+    for top_key in ("hardware", "offline_search", "online_evaluation", "total_pipeline_wall_time_s"):
+        assert top_key in timings
+    assert float(timings["total_pipeline_wall_time_s"]) > 0.0
+
+    t_hw = timings["hardware"]
+    for hw_key in ("detected_cpus", "available_ram_gb", "requested_n_jobs", "n_jobs_effective", "density_matrix_batch_size"):
+        assert hw_key in t_hw
+
+    t_off = timings["offline_search"]
+    assert float(t_off["noise_aware_ga_subgroup_wall_time_s"]) > 0.0
+    assert float(t_off["total_offline_cpu_equiv_time_s"]) > 0.0
+    assert float(t_off["wall_times_n_jobs_ceiling_s"]) >= float(t_off["noise_aware_ga_subgroup_wall_time_s"])
+    assert t_off["exp04_timings_source"] is not None
+    _assert_no_absolute_paths(str(t_off["exp04_timings_source"]), context="exp04_timings_source")
+    for k in ("fqk", "pqk"):
+        for mode in ("noise_aware_single", "noise_aware_pareto3d"):
+            entry = t_off["by_kernel_mode"][k][mode]
+            assert float(entry["evolution_time_s_mean"]) > 0.0
+            assert float(entry["mean_generation_time_s_mean"]) > 0.0
+            assert entry["compute_cost_ratio_per_run"] is not None
+            assert entry["compute_cost_ratio_per_eval"] is not None
+
+    t_on = timings["online_evaluation"]
+    for wkey in (
+        "subgroup1_mechanistic_wall_time_s",
+        "subgroup2_combined_wall_time_s",
+        "subgroup3_geometry_wall_time_s",
+        "subgroup4_holdout_wall_time_s",
+        "clean_single_thread_pass_wall_time_s",
+    ):
+        assert float(t_on[wkey]) >= 0.0
+    assert t_on["sweep_timing_mode"] == "parallel_workers_blas1"
+    clean_bench = t_on["clean_single_thread_benchmark"]
+    assert "lambda_0.0" in clean_bench and "lambda_1.0" in clean_bench
+    for lam_k in ("lambda_0.0", "lambda_1.0"):
+        assert "classical_rbf" in clean_bench[lam_k]
+        rbf_t = clean_bench[lam_k]["classical_rbf"]
+        assert rbf_t["density_matrix_time_s"] == 0.0
+        assert rbf_t["statevector_time_s"] == 0.0
+        assert rbf_t["kernel_time_s"] == 0.0
+        assert rbf_t["total_online_time_s"] >= 0.0
+        q_models = [m for m in clean_bench[lam_k] if m != "classical_rbf"]
+        assert len(q_models) >= 2
+        for qm in q_models:
+            qt = clean_bench[lam_k][qm]
+            for fkey in online_timing_cols:
+                assert math.isfinite(float(qt[fkey])) and float(qt[fkey]) >= 0.0
+            if lam_k == "lambda_0.0":
+                assert qt["density_matrix_time_s"] == 0.0
+                assert qt["statevector_time_s"] > 0.0
+            else:
+                assert qt["statevector_time_s"] == 0.0
+                assert qt["density_matrix_time_s"] > 0.0
+
+    # Verify W&B taxonomy, Subgroup 4 timing summaries & artifact upload
     assert DEFAULT_WANDB_ARTIFACT_NAME in logged_artifacts
     assert any("exp05__mechanistic-noise-sweeps__" in r for r in logged_runs)
     assert any("exp05__combined-nisq-stress__" in r for r in logged_runs)
     assert any("exp05__noise-kernel-geometry-and-retention__" in r for r in logged_runs)
-    assert any("exp05__noise-aware-ga-ablation__" in r for r in logged_runs)
+    sg4_run_names = [r for r in logged_runs if "exp05__noise-aware-ga-ablation__" in r]
+    assert len(sg4_run_names) == 1
+    sg4_summary = logged_summaries[sg4_run_names[0]]
+    assert "noise_aware_ga_subgroup_wall_time_s" in sg4_summary
+    assert "pqk_noise_aware_pareto3d_compute_cost_ratio_per_eval" in sg4_summary
     assert res["wandb"]["logged"] is True
+
+
+def test_exp04_timings_graceful_fallback_when_absent(tmp_path: Path) -> None:
+    manifest_p = tmp_path / "isolated_exp04" / "pareto_circuits_manifest.json"
+    manifest_p.parent.mkdir(parents=True, exist_ok=True)
+    manifest_p.write_text(json.dumps({"representatives": {}}), encoding="utf-8")
+
+    loaded = _load_exp04_offline_timings(
+        {"manifest_path": manifest_p},
+        exp04_dir=manifest_p.parent,
+        out_root=tmp_path,
+    )
+    assert loaded["available"] is False
+    assert loaded["source_relative"] is None
+    assert loaded["total_evals"] is None
+
+    # Verify fig05 cost-comparison panel degrades cleanly when Exp 4 ratios are NaN
+    hist_df = pd.DataFrame(
+        [
+            {
+                "kernel": "pqk",
+                "mode_name": "noise_aware_pareto3d",
+                "seed": 42,
+                "generation": 1,
+                "mean_transpiled_depth": 10.0,
+                "elite_transpiled_depth": 8.0,
+                "mean_transpiled_n_cx": 4.0,
+                "elite_transpiled_n_cx": 3.0,
+            }
+        ]
+    )
+    curves_df = pd.DataFrame(
+        [
+            {"model_id": "na_pqk_noise_aware_pareto3d", "lambda_intensity": 0.0, "roc_auc_mean": 0.78},
+            {"model_id": "na_pqk_noise_aware_pareto3d", "lambda_intensity": 1.0, "roc_auc_mean": 0.75},
+            {"model_id": "classical_rbf", "lambda_intensity": 0.0, "roc_auc_mean": 0.80},
+        ]
+    )
+    t5_df = pd.DataFrame(
+        [
+            {
+                "model_id": "na_pqk_noise_aware_pareto3d",
+                "family": "noise_aware_pareto3d",
+                "kernel": "pqk",
+                "display_label": "NA-PQK Pareto-3D",
+                "AURC_auc": 0.85,
+                "evolution_time_s_mean": 12.0,
+                "evolution_wall_time_s": 12.0,
+                "compute_cost_ratio_vs_ideal": 4.0,
+                "compute_cost_ratio_per_run": math.nan,
+                "compute_cost_ratio_per_eval": math.nan,
+            }
+        ]
+    )
+    figs_dir = tmp_path / "figures"
+    figs_dir.mkdir(parents=True, exist_ok=True)
+    out = _plot_fig05_noise_aware_ga_vs_pareto(hist_df, curves_df, t5_df, figs_dir)
+    assert (figs_dir.parent / out["pdf"]).is_file()
+    assert (figs_dir.parent / out["png"]).is_file()

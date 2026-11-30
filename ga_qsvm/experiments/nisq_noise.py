@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
@@ -1247,9 +1248,18 @@ class ExactNISQDensityMatrixEngine:
         arr = np.asarray(X_train, dtype=np.float64)
         n_samples = arr.shape[0]
         if self._sv_engine is not None:
+            t0_sv = time.perf_counter()
             psi = self._sv_engine.simulate_statevectors(arr)
+            sv_time = time.perf_counter() - t0_sv
+
+            t0_bloch = time.perf_counter()
             R = self._sv_engine.statevectors_to_1rdm_pauli(psi) if need_pqk else None
+            bloch_time = (time.perf_counter() - t0_bloch) if need_pqk else 0.0
+
+            t0_fqk = time.perf_counter()
             K_fqk = compute_fqk_kernel(psi, psi) if need_fqk else None
+            fqk_k_time = (time.perf_counter() - t0_fqk) if need_fqk else 0.0
+
             purities = np.ones(n_samples, dtype=np.float64)
             return {
                 "is_pure": True,
@@ -1258,9 +1268,14 @@ class ExactNISQDensityMatrixEngine:
                 "R_train": R,
                 "K_fqk_train": K_fqk,
                 "purities": purities,
+                "density_matrix_time_s": 0.0,
+                "statevector_time_s": float(sv_time),
+                "fqk_kernel_time_s": float(fqk_k_time),
+                "pqk_bloch_time_s": float(bloch_time),
             }
 
         dim = self.dim
+        t0_dm = time.perf_counter()
         V_train = (
             np.empty((n_samples, dim * dim), dtype=np.float64) if need_fqk else None
         )
@@ -1295,12 +1310,15 @@ class ExactNISQDensityMatrixEngine:
                     purities[idx] = float(
                         np.sum(rho_final.real * rho_final.real + rho_final.imag * rho_final.imag)
                     )
+        dm_time = time.perf_counter() - t0_dm
 
+        t0_fqk = time.perf_counter()
         K_fqk = (
             np.clip(V_train @ V_train.T, 0.0, 1.0).astype(np.float64, copy=False)
             if V_train is not None
             else None
         )
+        fqk_k_time = (time.perf_counter() - t0_fqk) if V_train is not None else 0.0
         return {
             "is_pure": False,
             "psi_train": None,
@@ -1308,6 +1326,10 @@ class ExactNISQDensityMatrixEngine:
             "R_train": R_train,
             "K_fqk_train": K_fqk,
             "purities": purities,
+            "density_matrix_time_s": float(dm_time),
+            "statevector_time_s": 0.0,
+            "fqk_kernel_time_s": float(fqk_k_time),
+            "pqk_bloch_time_s": 0.0,
         }
 
     def stream_test_state(
@@ -1322,19 +1344,32 @@ class ExactNISQDensityMatrixEngine:
         arr = np.asarray(X_test, dtype=np.float64)
         n_test = arr.shape[0]
         if self._sv_engine is not None and train_state["is_pure"]:
+            t0_sv = time.perf_counter()
             psi_te = self._sv_engine.simulate_statevectors(arr)
+            sv_time = time.perf_counter() - t0_sv
+
+            t0_bloch = time.perf_counter()
             R_te = self._sv_engine.statevectors_to_1rdm_pauli(psi_te) if need_pqk else None
+            bloch_time = (time.perf_counter() - t0_bloch) if need_pqk else 0.0
+
+            t0_fqk = time.perf_counter()
             K_fqk_te = (
                 compute_fqk_kernel(psi_te, train_state["psi_train"])
                 if need_fqk
                 else None
             )
+            fqk_k_time = (time.perf_counter() - t0_fqk) if need_fqk else 0.0
             return {
                 "R_test": R_te,
                 "K_fqk_test": K_fqk_te,
                 "purities": np.ones(n_test, dtype=np.float64),
+                "density_matrix_time_s": 0.0,
+                "statevector_time_s": float(sv_time),
+                "fqk_kernel_time_s": float(fqk_k_time),
+                "pqk_bloch_time_s": float(bloch_time),
             }
 
+        t0_dm = time.perf_counter()
         V_train = train_state["V_train"]
         if need_fqk and V_train is None:
             # Handle ideal-train -> noisy-test crossover if train_state was pure
@@ -1356,6 +1391,7 @@ class ExactNISQDensityMatrixEngine:
         rho_work = np.empty((dim, dim), dtype=np.complex128)
         buf_work = np.empty((dim, dim), dtype=np.complex128)
         arange_d = np.arange(dim, dtype=np.int64)
+        fqk_k_time = 0.0
 
         for start in range(0, n_test, self.batch_size):
             end = min(start + self.batch_size, n_test)
@@ -1380,13 +1416,20 @@ class ExactNISQDensityMatrixEngine:
                         np.sum(rho_final.real * rho_final.real + rho_final.imag * rho_final.imag)
                     )
             if K_fqk_te is not None and v_chunk is not None and V_train is not None:
+                t0_k_chunk = time.perf_counter()
                 K_fqk_te[start:end] = np.clip(v_chunk @ V_train.T, 0.0, 1.0)
+                fqk_k_time += time.perf_counter() - t0_k_chunk
             del v_chunk
 
+        dm_time = max(0.0, (time.perf_counter() - t0_dm) - fqk_k_time)
         return {
             "R_test": R_te,
             "K_fqk_test": K_fqk_te,
             "purities": purities,
+            "density_matrix_time_s": float(dm_time),
+            "statevector_time_s": 0.0,
+            "fqk_kernel_time_s": float(fqk_k_time),
+            "pqk_bloch_time_s": 0.0,
         }
 
     def compute_noisy_compute_uncompute_fqk(self, X: np.ndarray) -> np.ndarray:
@@ -2028,6 +2071,59 @@ def deduplicate_catalog_by_signature(
 # ---------------------------------------------------------------------------
 
 
+def _platt_calibrate_precomputed_timed(
+    K_train: np.ndarray,
+    y_train: np.ndarray,
+    K_test: np.ndarray,
+    *,
+    c_val: float,
+    cv_folds: int,
+    seed: int,
+) -> tuple[np.ndarray, float, float]:
+    """Leak-free K-fold Platt sigmoid calibration returning (probs, cal_fit_time_s, cal_pred_time_s)."""
+    n_test = K_test.shape[0]
+    prior = float(np.mean(y_train))
+    min_class = int(np.min(np.bincount(y_train)))
+    n_splits = min(max(2, cv_folds), max(2, min_class))
+    if min_class < 2:
+        return np.full(n_test, prior, dtype=np.float64), 0.0, 0.0
+
+    skf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=int(seed))
+    probs_accum = np.zeros(n_test, dtype=np.float64)
+    n_valid_folds = 0
+    cal_fit_time = 0.0
+    cal_pred_time = 0.0
+    for tr_idx, va_idx in skf.split(np.zeros(len(y_train)), y_train):
+        K_tr = K_train[np.ix_(tr_idx, tr_idx)]
+        K_va = K_train[np.ix_(va_idx, tr_idx)]
+        K_te = K_test[:, tr_idx]
+        t0_cf = time.perf_counter()
+        svc = SVC(kernel="precomputed", C=float(c_val))
+        svc.fit(K_tr, y_train[tr_idx])
+        dec_va = svc.decision_function(K_va)
+        cal_fit_time += time.perf_counter() - t0_cf
+
+        t0_cp = time.perf_counter()
+        dec_te = svc.decision_function(K_te)
+        cal_pred_time += time.perf_counter() - t0_cp
+
+        if float(np.std(dec_va)) < 1e-12:
+            probs_accum += prior
+            n_valid_folds += 1
+            continue
+
+        t0_lr_f = time.perf_counter()
+        lr = LogisticRegression(C=1e6, solver="lbfgs")
+        lr.fit(dec_va[:, None], y_train[va_idx])
+        cal_fit_time += time.perf_counter() - t0_lr_f
+
+        t0_lr_p = time.perf_counter()
+        probs_accum += lr.predict_proba(dec_te[:, None])[:, 1]
+        cal_pred_time += time.perf_counter() - t0_lr_p
+        n_valid_folds += 1
+    return probs_accum / max(1, n_valid_folds), float(cal_fit_time), float(cal_pred_time)
+
+
 def _platt_calibrate_precomputed(
     K_train: np.ndarray,
     y_train: np.ndarray,
@@ -2038,33 +2134,10 @@ def _platt_calibrate_precomputed(
     seed: int,
 ) -> np.ndarray:
     """Leak-free K-fold Platt sigmoid probability calibration over precomputed Gram matrices."""
-    n_test = K_test.shape[0]
-    prior = float(np.mean(y_train))
-    min_class = int(np.min(np.bincount(y_train)))
-    n_splits = min(max(2, cv_folds), max(2, min_class))
-    if min_class < 2:
-        return np.full(n_test, prior, dtype=np.float64)
-
-    skf = StratifiedKFold(n_splits=n_splits, shuffle=True, random_state=int(seed))
-    probs_accum = np.zeros(n_test, dtype=np.float64)
-    n_valid_folds = 0
-    for tr_idx, va_idx in skf.split(np.zeros(len(y_train)), y_train):
-        K_tr = K_train[np.ix_(tr_idx, tr_idx)]
-        K_va = K_train[np.ix_(va_idx, tr_idx)]
-        K_te = K_test[:, tr_idx]
-        svc = SVC(kernel="precomputed", C=float(c_val))
-        svc.fit(K_tr, y_train[tr_idx])
-        dec_va = svc.decision_function(K_va)
-        dec_te = svc.decision_function(K_te)
-        if float(np.std(dec_va)) < 1e-12:
-            probs_accum += prior
-            n_valid_folds += 1
-            continue
-        lr = LogisticRegression(C=1e6, solver="lbfgs")
-        lr.fit(dec_va[:, None], y_train[va_idx])
-        probs_accum += lr.predict_proba(dec_te[:, None])[:, 1]
-        n_valid_folds += 1
-    return probs_accum / max(1, n_valid_folds)
+    probs, _, _ = _platt_calibrate_precomputed_timed(
+        K_train, y_train, K_test, c_val=c_val, cv_folds=cv_folds, seed=seed
+    )
+    return probs
 
 
 def _safe_roc_auc(y_true: np.ndarray, scores: np.ndarray) -> float:
@@ -2086,6 +2159,9 @@ def fit_and_eval_fqk_from_grams(
     seed: int,
     fixed_c: float | None = None,
     sim_time_s: float = 0.0,
+    density_matrix_time_s: float = 0.0,
+    statevector_time_s: float | None = None,
+    kernel_time_s: float = 0.0,
     mean_purity: float = 1.0,
     return_predictions: bool = False,
 ) -> dict[str, Any]:
@@ -2111,16 +2187,25 @@ def fit_and_eval_fqk_from_grams(
     t0_fit = time.perf_counter()
     svc_final = SVC(kernel="precomputed", C=best_c)
     svc_final.fit(K_train, y_train)
-    fit_time = time.perf_counter() - t0_fit
+    svc_fit_time = time.perf_counter() - t0_fit
 
     t0_pred = time.perf_counter()
     dec = svc_final.decision_function(K_test)
     pred = svc_final.predict(K_test)
-    pred_time = time.perf_counter() - t0_pred
+    svc_pred_time = time.perf_counter() - t0_pred
 
-    probs = _platt_calibrate_precomputed(
+    probs, cal_fit_time, cal_pred_time = _platt_calibrate_precomputed_timed(
         K_train, y_train, K_test, c_val=best_c, cv_folds=cv_folds, seed=seed
     )
+    eff_dm_time = float(density_matrix_time_s)
+    eff_sv_time = float(sim_time_s if statevector_time_s is None else statevector_time_s)
+    eff_k_time = float(kernel_time_s)
+    total_fit_time = float(svc_fit_time + cal_fit_time)
+    total_pred_time = float(svc_pred_time + cal_pred_time)
+    total_online_time = float(
+        eff_dm_time + eff_sv_time + eff_k_time + total_fit_time + total_pred_time
+    )
+
     metrics = _compute_classification_metrics(
         y_test,
         pred,
@@ -2128,14 +2213,16 @@ def fit_and_eval_fqk_from_grams(
         probs,
         n_support_vectors=int(np.sum(svc_final.n_support_)),
         n_train=len(y_train),
-        statevector_time_s=sim_time_s,
-        kernel_time_s=0.0,
-        fit_time_s=fit_time,
-        predict_time_s=pred_time,
+        statevector_time_s=eff_sv_time,
+        kernel_time_s=eff_k_time,
+        fit_time_s=total_fit_time,
+        predict_time_s=total_pred_time,
     )
     metrics["roc_auc"] = _safe_roc_auc(y_test, dec)
     metrics.update(
         {
+            "density_matrix_time_s": eff_dm_time,
+            "total_online_time_s": total_online_time,
             "cv_roc_auc": best_cv,
             "best_C": float(best_c),
             "best_gamma": "none",
@@ -2162,13 +2249,17 @@ def fit_and_eval_pqk_from_bloch(
     fixed_c: float | None = None,
     fixed_gamma_numeric: float | None = None,
     sim_time_s: float = 0.0,
+    density_matrix_time_s: float = 0.0,
+    statevector_time_s: float | None = None,
+    bloch_time_s: float = 0.0,
     mean_purity: float = 1.0,
     return_predictions: bool = False,
 ) -> dict[str, Any]:
     """Select (C, gamma) via stratified internal CV (or use fixed ideal params), refit, calibrate, and score."""
-    t0_k = time.perf_counter()
+    t0_d2 = time.perf_counter()
     D2_train = cdist(R_train, R_train, metric="sqeuclidean")
     D2_test = cdist(R_test, R_train, metric="sqeuclidean")
+    d2_time = time.perf_counter() - t0_d2
 
     if fixed_c is None or fixed_gamma_numeric is None:
         skf = StratifiedKFold(n_splits=cv_folds, shuffle=True, random_state=int(seed))
@@ -2200,23 +2291,32 @@ def fit_and_eval_pqk_from_bloch(
         best_g_spec = f"fixed:{best_g_num:.6g}"
         best_cv = math.nan
 
+    t0_exp = time.perf_counter()
     K_train = np.exp(-best_g_num * D2_train)
     K_test = np.exp(-best_g_num * D2_test)
-    k_time = time.perf_counter() - t0_k
+    k_time = float(bloch_time_s + d2_time + (time.perf_counter() - t0_exp))
 
     t0_fit = time.perf_counter()
     svc_final = SVC(kernel="precomputed", C=best_c)
     svc_final.fit(K_train, y_train)
-    fit_time = time.perf_counter() - t0_fit
+    svc_fit_time = time.perf_counter() - t0_fit
 
     t0_pred = time.perf_counter()
     dec = svc_final.decision_function(K_test)
     pred = svc_final.predict(K_test)
-    pred_time = time.perf_counter() - t0_pred
+    svc_pred_time = time.perf_counter() - t0_pred
 
-    probs = _platt_calibrate_precomputed(
+    probs, cal_fit_time, cal_pred_time = _platt_calibrate_precomputed_timed(
         K_train, y_train, K_test, c_val=best_c, cv_folds=cv_folds, seed=seed
     )
+    eff_dm_time = float(density_matrix_time_s)
+    eff_sv_time = float(sim_time_s if statevector_time_s is None else statevector_time_s)
+    total_fit_time = float(svc_fit_time + cal_fit_time)
+    total_pred_time = float(svc_pred_time + cal_pred_time)
+    total_online_time = float(
+        eff_dm_time + eff_sv_time + k_time + total_fit_time + total_pred_time
+    )
+
     metrics = _compute_classification_metrics(
         y_test,
         pred,
@@ -2224,14 +2324,16 @@ def fit_and_eval_pqk_from_bloch(
         probs,
         n_support_vectors=int(np.sum(svc_final.n_support_)),
         n_train=len(y_train),
-        statevector_time_s=sim_time_s,
+        statevector_time_s=eff_sv_time,
         kernel_time_s=k_time,
-        fit_time_s=fit_time,
-        predict_time_s=pred_time,
+        fit_time_s=total_fit_time,
+        predict_time_s=total_pred_time,
     )
     metrics["roc_auc"] = _safe_roc_auc(y_test, dec)
     metrics.update(
         {
+            "density_matrix_time_s": eff_dm_time,
+            "total_online_time_s": total_online_time,
             "cv_roc_auc": best_cv,
             "best_C": float(best_c),
             "best_gamma": str(best_g_spec),
@@ -2279,7 +2381,6 @@ def evaluate_circuit_under_noise_on_split(
     X_train_ang = scaler_pipe.fit_transform(X_train_raw)
     X_test_ang = scaler_pipe.transform(X_test_raw)
 
-    t0_sim = time.perf_counter()
     train_engine = ExactNISQDensityMatrixEngine(
         transpiled_circuit,
         train_noise,
@@ -2302,7 +2403,10 @@ def evaluate_circuit_under_noise_on_split(
     test_state = test_engine.stream_test_state(
         X_test_ang, train_state, need_fqk=need_fqk, need_pqk=need_pqk
     )
-    sim_time = time.perf_counter() - t0_sim
+    dm_time = float(train_state["density_matrix_time_s"] + test_state["density_matrix_time_s"])
+    sv_time = float(train_state["statevector_time_s"] + test_state["statevector_time_s"])
+    fqk_k_time = float(train_state["fqk_kernel_time_s"] + test_state["fqk_kernel_time_s"])
+    pqk_bloch_time = float(train_state["pqk_bloch_time_s"] + test_state["pqk_bloch_time_s"])
     mean_purity = float(
         0.5 * (float(np.mean(train_state["purities"])) + float(np.mean(test_state["purities"])))
     )
@@ -2318,7 +2422,9 @@ def evaluate_circuit_under_noise_on_split(
             c_grid=c_grid,
             cv_folds=cv_folds,
             seed=seed,
-            sim_time_s=sim_time,
+            density_matrix_time_s=dm_time,
+            statevector_time_s=sv_time,
+            kernel_time_s=fqk_k_time,
             mean_purity=mean_purity,
             return_predictions=return_predictions,
         )
@@ -2333,7 +2439,9 @@ def evaluate_circuit_under_noise_on_split(
             pqk_gamma_grid=pqk_gamma_grid,
             cv_folds=cv_folds,
             seed=seed,
-            sim_time_s=sim_time,
+            density_matrix_time_s=dm_time,
+            statevector_time_s=sv_time,
+            bloch_time_s=pqk_bloch_time,
             mean_purity=mean_purity,
             return_predictions=return_predictions,
         )
@@ -2496,6 +2604,7 @@ def run_single_noise_aware_ga(
     cache_misses = 0
 
     for gen in range(1, num_generations + 1):
+        t_gen0 = time.perf_counter()
         evals: list[CircuitEvalRecord] = []
         for qc in population:
             rec, was_hit = evaluate_noise_aware_ga_circuit(
@@ -2522,32 +2631,9 @@ def run_single_noise_aware_ga(
         t_depths = [e.transpiled_depth for e in evals]
         t_cxs = [e.transpiled_n_cx for e in evals]
         elite = archive.best_entry().record
-
-        history_rows.append(
-            {
-                "kernel": kernel,
-                "opt_mode": int(opt_mode),
-                "mode_name": mode_name,
-                "seed": int(seed),
-                "generation": int(gen),
-                "evaluations": int(gen * population_size),
-                "best_noisy_val_roc_auc": float(elite.val_roc_auc),
-                "pop_best_noisy_val_roc_auc": float(np.max(aucs)),
-                "mean_noisy_val_roc_auc": float(np.mean(aucs)),
-                "mean_transpiled_depth": float(np.mean(t_depths)),
-                "min_transpiled_depth": int(np.min(t_depths)),
-                "elite_transpiled_depth": int(elite.transpiled_depth),
-                "mean_transpiled_n_cx": float(np.mean(t_cxs)),
-                "min_transpiled_n_cx": int(np.min(t_cxs)),
-                "elite_transpiled_n_cx": int(elite.transpiled_n_cx),
-                "hypervolume_2d": float(archive.hypervolume_2d()),
-                "hypervolume_3d": float(archive.hypervolume_3d()),
-                "archive_size": int(len(archive.entries)),
-                "cache_hits": int(cache_hits),
-                "cache_misses": int(cache_misses),
-                "elapsed_s_cumulative": float(time.perf_counter() - t0),
-            }
-        )
+        hv_2d = float(archive.hypervolume_2d())
+        hv_3d = float(archive.hypervolume_3d())
+        arch_size = int(len(archive.entries))
 
         if gen < num_generations:
             half = population_size // 2
@@ -2574,7 +2660,49 @@ def run_single_noise_aware_ga(
                 offspring.append(canonicalize_ga_circuit(child2, num_qubits=num_qubits))
             population = surviving_parents + offspring
 
+        gen_time_s = float(time.perf_counter() - t_gen0)
+        total_evals_so_far = cache_hits + cache_misses
+        hit_rate_so_far = (
+            float(cache_hits / total_evals_so_far) if total_evals_so_far > 0 else 0.0
+        )
+        history_rows.append(
+            {
+                "kernel": kernel,
+                "opt_mode": int(opt_mode),
+                "mode_name": mode_name,
+                "seed": int(seed),
+                "generation": int(gen),
+                "evaluations": int(gen * population_size),
+                "best_noisy_val_roc_auc": float(elite.val_roc_auc),
+                "pop_best_noisy_val_roc_auc": float(np.max(aucs)),
+                "mean_noisy_val_roc_auc": float(np.mean(aucs)),
+                "mean_transpiled_depth": float(np.mean(t_depths)),
+                "min_transpiled_depth": int(np.min(t_depths)),
+                "elite_transpiled_depth": int(elite.transpiled_depth),
+                "mean_transpiled_n_cx": float(np.mean(t_cxs)),
+                "min_transpiled_n_cx": int(np.min(t_cxs)),
+                "elite_transpiled_n_cx": int(elite.transpiled_n_cx),
+                "hypervolume_2d": hv_2d,
+                "hypervolume_3d": hv_3d,
+                "archive_size": arch_size,
+                "cache_hits": int(cache_hits),
+                "cache_misses": int(cache_misses),
+                "n_unique_evaluated": int(len(cache)),
+                "cache_hit_rate": hit_rate_so_far,
+                "generation_time_s": gen_time_s,
+                "elapsed_s_cumulative": float(time.perf_counter() - t0),
+            }
+        )
+
     elapsed_s = time.perf_counter() - t0
+    evolution_time_s = float(elapsed_s)
+    mean_generation_time_s = float(evolution_time_s / num_generations)
+    total_evals = cache_hits + cache_misses
+    n_unique_evaluated = int(len(cache))
+    cache_hit_rate = float(cache_hits / total_evals) if total_evals > 0 else 0.0
+    for row in history_rows:
+        row["evolution_time_s"] = evolution_time_s
+        row["mean_generation_time_s"] = mean_generation_time_s
     serialized_archive = [
         {
             "qpy_bytes": circuit_to_qpy_bytes(e.circuit),
@@ -2595,9 +2723,13 @@ def run_single_noise_aware_ga(
         "opt_mode": int(opt_mode),
         "mode_name": mode_name,
         "seed": int(seed),
-        "elapsed_s": float(elapsed_s),
+        "elapsed_s": evolution_time_s,
+        "evolution_time_s": evolution_time_s,
+        "mean_generation_time_s": mean_generation_time_s,
         "cache_hits": int(cache_hits),
         "cache_misses": int(cache_misses),
+        "n_unique_evaluated": n_unique_evaluated,
+        "cache_hit_rate": cache_hit_rate,
         "history_rows": history_rows,
         "archive": serialized_archive,
     }
@@ -2649,7 +2781,7 @@ def _circuit_noise_eval_worker(task: dict[str, Any]) -> dict[str, Any]:
 
 
 def _classical_rbf_worker(task: dict[str, Any]) -> dict[str, Any]:
-    _configure_worker_blas_threads()
+    _cap_blas_threads_runtime()
     res = evaluate_classical_rbf_on_split(
         task["X_train"],
         task["y_train"],
@@ -2662,6 +2794,16 @@ def _classical_rbf_worker(task: dict[str, Any]) -> dict[str, Any]:
         return_predictions=True,
     )
     res["mean_purity"] = 1.0
+    res["density_matrix_time_s"] = 0.0
+    res["statevector_time_s"] = 0.0
+    res["kernel_time_s"] = 0.0
+    res["total_online_time_s"] = float(
+        res["density_matrix_time_s"]
+        + res["statevector_time_s"]
+        + res["kernel_time_s"]
+        + float(res["fit_time_s"])
+        + float(res["predict_time_s"])
+    )
     return {"seed": int(task["seed"]), "result": res}
 
 
@@ -2831,6 +2973,12 @@ SUMMARY_METRIC_COLS: tuple[str, ...] = (
     "brier_score",
     "support_vector_ratio",
     "mean_purity",
+    "density_matrix_time_s",
+    "statevector_time_s",
+    "kernel_time_s",
+    "fit_time_s",
+    "predict_time_s",
+    "total_online_time_s",
 )
 
 
@@ -2952,6 +3100,7 @@ def _run_subgroups1_and_2(
     ideal_cfg = NoiseChannelConfig()
 
     # 1. Classical RBF control (noise-free reference across all seeds)
+    t0_shared = time.perf_counter()
     rbf_tasks = [
         {
             "X_train": splits_by_seed[s][0],
@@ -2999,6 +3148,7 @@ def _run_subgroups1_and_2(
     ideal_map: dict[tuple[int, int], dict[str, Any]] = {
         (r["group_idx"], r["seed"]): r["result"] for r in ideal_results
     }
+    shared_wall_time_s = float(time.perf_counter() - t0_shared)
 
     # 3. Build all non-zero mechanistic sweep tasks (Subgroup 1) + combined NISQ tasks (Subgroup 2a)
     mech_tasks: list[dict[str, Any]] = []
@@ -3127,13 +3277,17 @@ def _run_subgroups1_and_2(
         f"[{EXPERIMENT_NAME}] Running Subgroup 1 (mechanistic-noise-sweeps: "
         f"{len(mech_tasks)} tasks) ..."
     )
+    t0_sg1 = time.perf_counter()
     mech_results = _run_tasks(_circuit_noise_eval_worker, mech_tasks, n_jobs=n_jobs)
+    sg1_sweep_wall_time_s = float(time.perf_counter() - t0_sg1)
 
     print(
         f"[{EXPERIMENT_NAME}] Running Subgroup 2 (combined-nisq-stress: "
         f"{len(combined_tasks)} tasks + readout bridge) ..."
     )
+    t0_sg2 = time.perf_counter()
     combined_results = _run_tasks(_circuit_noise_eval_worker, combined_tasks, n_jobs=n_jobs)
+    sg2_sweep_wall_time_s = float(time.perf_counter() - t0_sg2)
 
     # Assemble Subgroup 1 per-seed rows (including reused ideal endpoints + classical RBF control)
     mech_rows: list[dict[str, Any]] = []
@@ -3563,6 +3717,7 @@ def _run_subgroups1_and_2(
     crossover_df = pd.DataFrame(crossover_rows)
 
     # Subgroup 2b: Readout-Noise Bridge (Nguyen et al., 2026 comparison, fixed ideal (C*, gamma*))
+    t0_ro = time.perf_counter()
     readout_rows: list[dict[str, Any]] = []
     for g_idx, grp in enumerate(dedup_groups):
         for s in seeds:
@@ -3641,6 +3796,7 @@ def _run_subgroups1_and_2(
     readout_summary_df = _aggregate_sweep_df(
         readout_per_seed_df, ["epsilon", "model_id"]
     )
+    readout_wall_time_s = float(time.perf_counter() - t0_ro)
 
     return {
         "rbf_by_seed": rbf_by_seed,
@@ -3656,6 +3812,8 @@ def _run_subgroups1_and_2(
         "bootstrap_ci": {
             f"{mid}__lam{lam_f:g}": val for (mid, lam_f), val in ci_map.items()
         },
+        "subgroup1_mechanistic_wall_time_s": float(shared_wall_time_s + sg1_sweep_wall_time_s),
+        "subgroup2_combined_wall_time_s": float(sg2_sweep_wall_time_s + readout_wall_time_s),
     }
 
 
@@ -3886,6 +4044,265 @@ def _run_subgroup3_retention_and_geometry(
     }
 
 
+# Representative roles evaluated in the contention-free single-threaded online timing pass
+CLEAN_BENCHMARK_FULL_ROLES: tuple[str, ...] = (
+    "single_obj_best",
+    "pareto2d_knee",
+    "pareto3d_knee",
+    "pareto3d_shallow",
+    "z_feature_map_r1",
+    "zz_linear_r3",
+    "noise_aware_single",
+    "noise_aware_pareto3d",
+)
+CLEAN_BENCHMARK_DRY_ROLES: tuple[str, ...] = (
+    "single_obj_best",
+    "pareto3d_knee",
+    "z_feature_map_r1",
+    "noise_aware_pareto3d",
+)
+
+
+def _single_thread_blas_context() -> Any:
+    """Return a context manager enforcing single-threaded BLAS/OpenMP without concurrent workers."""
+    _configure_worker_blas_threads()
+    try:
+        from threadpoolctl import threadpool_limits
+
+        return threadpool_limits(limits=1)
+    except Exception:
+        return contextlib.nullcontext()
+
+
+def _load_exp04_offline_timings(
+    manifest_info: dict[str, Any],
+    *,
+    exp04_dir: str | Path | None = None,
+    out_root: Path,
+) -> dict[str, Any]:
+    """Load Experiment 4 offline GA timings from exp04_summary.json when available."""
+    manifest_path = Path(manifest_info["manifest_path"])
+    candidates: list[Path] = [
+        manifest_path.parent / "exp04_summary.json",
+        manifest_path.parent.parent / "exp04_summary.json",
+    ]
+    if exp04_dir is not None and str(exp04_dir).strip():
+        exp04_root = Path(exp04_dir)
+        candidates.append(exp04_root / "exp04_summary.json")
+        if exp04_root.is_dir():
+            candidates.extend(sorted(exp04_root.rglob("exp04_summary.json")))
+
+    seen: set[Path] = set()
+    for cand in candidates:
+        if cand in seen or not cand.is_file():
+            continue
+        seen.add(cand)
+        try:
+            payload = json.loads(cand.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        offline = payload.get("timings", {}).get("offline_search", {})
+        by_km = offline.get("by_kernel_mode")
+        if not isinstance(by_km, dict) or not by_km:
+            continue
+        ga_cfg = payload.get("ga_config", {}) if isinstance(payload.get("ga_config"), dict) else {}
+        pop_val = ga_cfg.get("population_size")
+        gen_val = ga_cfg.get("num_generations")
+        pop_int = int(pop_val) if isinstance(pop_val, (int, float)) and pop_val > 0 else 40
+        gen_int = int(gen_val) if isinstance(gen_val, (int, float)) and gen_val > 0 else 200
+        return {
+            "available": True,
+            "source_relative": to_repo_relative_path(cand, fallback_base=out_root),
+            "population_size": pop_int,
+            "num_generations": gen_int,
+            "total_evals": int(pop_int * gen_int),
+            "by_kernel_mode": by_km,
+        }
+
+    return {
+        "available": False,
+        "source_relative": None,
+        "population_size": None,
+        "num_generations": None,
+        "total_evals": None,
+        "by_kernel_mode": {},
+    }
+
+
+def _extract_exp04_mode_timing(
+    exp04_offline_timings: dict[str, Any],
+    kernel: str,
+    mode_name: str,
+) -> dict[str, Any] | None:
+    if not exp04_offline_timings.get("available"):
+        return None
+    by_km = exp04_offline_timings.get("by_kernel_mode", {})
+    k_block = by_km.get(kernel)
+    if not isinstance(k_block, dict):
+        return None
+    m_block = k_block.get(mode_name)
+    if not isinstance(m_block, dict):
+        return None
+    val = m_block.get("evolution_time_s_mean")
+    if val is None or not math.isfinite(float(val)) or float(val) <= 0.0:
+        return None
+    return m_block
+
+
+def _run_clean_single_thread_online_benchmark(
+    catalog: Sequence[CatalogCircuitEntry],
+    na_catalog: Sequence[CatalogCircuitEntry],
+    splits_by_seed: dict[int, tuple[np.ndarray, np.ndarray]],
+    X_test: np.ndarray,
+    y_test: np.ndarray,
+    *,
+    encoder_name: str,
+    seeds: Sequence[int],
+    c_grid: Sequence[float],
+    pqk_gamma_grid: Sequence[str | float],
+    rbf_gamma_grid: Sequence[str | float],
+    cv_folds: int,
+    dm_batch_size: int,
+    dry_run: bool,
+) -> dict[str, Any]:
+    """Strictly sequential single-threaded online timing benchmark at lambda in {0.0, 1.0}."""
+    t0_clean = time.perf_counter()
+    ref_seed = 42 if 42 in splits_by_seed else int(seeds[0])
+    X_tr_ref, y_tr_ref = splits_by_seed[ref_seed]
+    n_train = int(len(y_tr_ref))
+    n_test = int(len(y_test))
+
+    target_roles = set(CLEAN_BENCHMARK_DRY_ROLES if dry_run else CLEAN_BENCHMARK_FULL_ROLES)
+    selected_entries = [
+        entry for entry in (*catalog, *na_catalog) if entry.role in target_roles
+    ]
+    dedup_selected = deduplicate_catalog_by_signature(selected_entries)
+
+    print(
+        f"[{EXPERIMENT_NAME}] Running contention-free single-threaded online timing pass "
+        f"(seed={ref_seed}, N_train={n_train}, N_test={n_test}, "
+        f"{len(selected_entries)} roles / {len(dedup_selected)} unique circuits + classical_rbf, "
+        f"lambda in {{0.0, 1.0}}) ..."
+    )
+
+    rows: list[dict[str, Any]] = []
+    benchmark_dict: dict[str, dict[str, dict[str, Any]]] = {
+        "lambda_0.0": {},
+        "lambda_1.0": {},
+    }
+
+    with _single_thread_blas_context():
+        # 1. Classical RBF control (noise-independent; measured once strictly single-threaded)
+        rbf_res = evaluate_classical_rbf_on_split(
+            X_tr_ref,
+            y_tr_ref,
+            X_test,
+            y_test,
+            seed=ref_seed,
+            c_grid=c_grid,
+            gamma_grid=rbf_gamma_grid,
+            cv_folds=cv_folds,
+            return_predictions=False,
+        )
+        rbf_dm = 0.0
+        rbf_sv = 0.0
+        rbf_k = 0.0
+        rbf_fit = float(rbf_res["fit_time_s"])
+        rbf_pred = float(rbf_res["predict_time_s"])
+        rbf_tot = float(rbf_dm + rbf_sv + rbf_k + rbf_fit + rbf_pred)
+
+        for lam in (0.0, 1.0):
+            lam_key = f"lambda_{lam:.1f}"
+            rbf_entry = {
+                "role": "classical_rbf",
+                "kernel": "rbf",
+                "family": "classical_control",
+                "seed": ref_seed,
+                "n_train": n_train,
+                "n_test": n_test,
+                "transpiled_depth": 0,
+                "transpiled_n_cx": 0,
+                "density_matrix_time_s": rbf_dm,
+                "statevector_time_s": rbf_sv,
+                "kernel_time_s": rbf_k,
+                "fit_time_s": rbf_fit,
+                "predict_time_s": rbf_pred,
+                "total_online_time_s": rbf_tot,
+            }
+            benchmark_dict[lam_key]["classical_rbf"] = rbf_entry
+            rows.append(
+                {
+                    "lambda_intensity": float(lam),
+                    "lambda_key": lam_key,
+                    "model_id": "classical_rbf",
+                    "display_label": "Classical RBF SVM",
+                    **rbf_entry,
+                }
+            )
+
+        # 2. Representative quantum circuits deduplicated by canonical signature
+        for lam in (0.0, 1.0):
+            lam_key = f"lambda_{lam:.1f}"
+            noise_cfg = NoiseChannelConfig() if lam == 0.0 else make_combined_nisq_config(lam)
+            for grp in dedup_selected:
+                res_by_k = evaluate_circuit_under_noise_on_split(
+                    grp["transpiled_circuit"],
+                    X_tr_ref,
+                    y_tr_ref,
+                    X_test,
+                    y_test,
+                    train_noise=noise_cfg,
+                    test_noise=noise_cfg,
+                    encoder_name=encoder_name,
+                    seed=ref_seed,
+                    kernels=sorted(grp["kernels"]),
+                    c_grid=c_grid,
+                    pqk_gamma_grid=pqk_gamma_grid,
+                    cv_folds=cv_folds,
+                    dm_batch_size=dm_batch_size,
+                    return_predictions=False,
+                    return_ideal_artifacts=False,
+                )
+                for entry in grp["entries"]:
+                    km = res_by_k.get(entry.kernel)
+                    if km is None:
+                        continue
+                    timing_entry = {
+                        "role": entry.role,
+                        "kernel": entry.kernel,
+                        "family": entry.family,
+                        "seed": ref_seed,
+                        "n_train": n_train,
+                        "n_test": n_test,
+                        "transpiled_depth": int(entry.structure["transpiled_depth"]),
+                        "transpiled_n_cx": int(entry.structure["transpiled_n_cx"]),
+                        "density_matrix_time_s": float(km["density_matrix_time_s"]),
+                        "statevector_time_s": float(km["statevector_time_s"]),
+                        "kernel_time_s": float(km["kernel_time_s"]),
+                        "fit_time_s": float(km["fit_time_s"]),
+                        "predict_time_s": float(km["predict_time_s"]),
+                        "total_online_time_s": float(km["total_online_time_s"]),
+                    }
+                    benchmark_dict[lam_key][entry.model_id] = timing_entry
+                    rows.append(
+                        {
+                            "lambda_intensity": float(lam),
+                            "lambda_key": lam_key,
+                            "model_id": entry.model_id,
+                            "display_label": entry.display_label,
+                            **timing_entry,
+                        }
+                    )
+
+    wall_time_s = float(time.perf_counter() - t0_clean)
+    return {
+        "df": pd.DataFrame(rows),
+        "benchmark": benchmark_dict,
+        "wall_time_s": wall_time_s,
+        "ref_seed": ref_seed,
+    }
+
+
 def _run_subgroup4_noise_aware_ga(
     X_pool_5k: np.ndarray,
     y_pool_5k: np.ndarray,
@@ -3912,9 +4329,21 @@ def _run_subgroup4_noise_aware_ga(
     frozen_na_dir: Path,
     out_root: Path,
     n_jobs: int,
+    exp04_offline_timings: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Subgroup 4: Noise-Aware GA evolution under nominal NISQ (lambda=1.0) & cross-regime holdout eval."""
     nominal_noise = make_combined_nisq_config(1.0)
+    exp04_timings = exp04_offline_timings or {
+        "available": False,
+        "source_relative": None,
+        "population_size": None,
+        "num_generations": None,
+        "total_evals": None,
+        "by_kernel_mode": {},
+    }
+    na_total_evals = int(na_pop_size * na_num_generations)
+    exp04_total_evals = exp04_timings.get("total_evals")
+
     print(
         f"[{EXPERIMENT_NAME}] Running Subgroup 4: noise-aware-ga-ablation "
         f"(pop={na_pop_size}, gens={na_num_generations}, seeds={len(na_seeds)}, lambda=1.0) ..."
@@ -3945,9 +4374,15 @@ def _run_subgroup4_noise_aware_ga(
                         "dm_batch_size": dm_batch_size,
                     }
                 )
+    t0_na_ga = time.perf_counter()
     na_results = _run_tasks(_noise_aware_ga_worker, na_tasks, n_jobs=n_jobs)
+    noise_aware_ga_subgroup_wall_time_s = float(time.perf_counter() - t0_na_ga)
+    total_offline_cpu_equiv_time_s = float(
+        sum(float(r["evolution_time_s"]) for r in na_results)
+    )
+    wall_times_n_jobs_ceiling_s = float(noise_aware_ga_subgroup_wall_time_s * int(n_jobs))
 
-    # Measure matched-budget ideal statevector GA timing (1 reference seed per kernel/mode) for exact cost ratio
+    # Measure matched-budget ideal statevector GA timing (1 reference seed per kernel/mode) for local fallback ratio
     ideal_ref_tasks = [
         {
             **na_tasks[0],
@@ -3967,21 +4402,116 @@ def _run_subgroup4_noise_aware_ga(
         [row for r in na_results for row in r["history_rows"]]
     )
 
+    # Raw per-run Noise-Aware GA summary rows (saved to noise_aware_ga_per_seed.csv)
+    na_per_seed_rows: list[dict[str, Any]] = []
+    for r in na_results:
+        k = str(r["kernel"])
+        e4_p3d = _extract_exp04_mode_timing(exp04_timings, k, "pareto_3d")
+        e4_p2d = _extract_exp04_mode_timing(exp04_timings, k, "pareto_2d")
+        e4_p3d_mean = float(e4_p3d["evolution_time_s_mean"]) if e4_p3d is not None else math.nan
+        e4_p2d_mean = float(e4_p2d["evolution_time_s_mean"]) if e4_p2d is not None else math.nan
+        evo_s = float(r["evolution_time_s"])
+        if math.isfinite(e4_p3d_mean) and e4_p3d_mean > 0.0 and exp04_total_evals:
+            ratio_run = float(evo_s / e4_p3d_mean)
+            ratio_eval = float((evo_s / na_total_evals) / (e4_p3d_mean / float(exp04_total_evals)))
+        else:
+            ratio_run = math.nan
+            ratio_eval = math.nan
+        last_hist = r["history_rows"][-1] if r["history_rows"] else {}
+        na_per_seed_rows.append(
+            {
+                "kernel": k,
+                "opt_mode": int(r["opt_mode"]),
+                "mode_name": str(r["mode_name"]),
+                "seed": int(r["seed"]),
+                "population_size": int(na_pop_size),
+                "num_generations": int(na_num_generations),
+                "total_evaluations": int(na_total_evals),
+                "evolution_time_s": evo_s,
+                "mean_generation_time_s": float(r["mean_generation_time_s"]),
+                "n_unique_evaluated": int(r["n_unique_evaluated"]),
+                "cache_hits": int(r["cache_hits"]),
+                "cache_misses": int(r["cache_misses"]),
+                "cache_hit_rate": float(r["cache_hit_rate"]),
+                "best_noisy_val_roc_auc": float(last_hist.get("best_noisy_val_roc_auc", math.nan)),
+                "archive_size": int(last_hist.get("archive_size", len(r["archive"]))),
+                "exp04_ideal_pareto3d_evolution_time_s_mean": e4_p3d_mean,
+                "exp04_ideal_pareto2d_evolution_time_s_mean": e4_p2d_mean,
+                "compute_cost_ratio_per_run": ratio_run,
+                "compute_cost_ratio_per_eval": ratio_eval,
+            }
+        )
+    na_per_seed_df = pd.DataFrame(na_per_seed_rows)
+
     # Select representative frozen Noise-Aware circuits per (kernel, mode) and save .qpy + manifest
     frozen_na_dir.mkdir(parents=True, exist_ok=True)
     na_catalog: list[CatalogCircuitEntry] = []
     manifest_entries: dict[str, dict[str, Any]] = {}
-    evo_wall_time_by_model: dict[str, float] = {}
-    cost_ratio_by_model: dict[str, float] = {}
+    evo_stats_by_model: dict[str, dict[str, Any]] = {}
+    offline_by_kernel_mode: dict[str, dict[str, dict[str, Any]]] = {}
 
     for kernel in DEFAULT_KERNELS:
+        offline_by_kernel_mode[kernel] = {}
+        e4_p3d = _extract_exp04_mode_timing(exp04_timings, kernel, "pareto_3d")
+        e4_p2d = _extract_exp04_mode_timing(exp04_timings, kernel, "pareto_2d")
+        e4_p3d_mean = float(e4_p3d["evolution_time_s_mean"]) if e4_p3d is not None else math.nan
+        e4_p2d_mean = float(e4_p2d["evolution_time_s_mean"]) if e4_p2d is not None else math.nan
+
         for opt_mode, role_name in ((0, "noise_aware_single"), (2, "noise_aware_pareto3d")):
             matching = [
                 r for r in na_results if r["kernel"] == kernel and int(r["opt_mode"]) == opt_mode
             ]
-            mean_wall_s = float(np.mean([r["elapsed_s"] for r in matching]))
+            evo_vals = np.asarray([float(r["evolution_time_s"]) for r in matching], dtype=np.float64)
+            gen_vals = np.asarray(
+                [float(r["mean_generation_time_s"]) for r in matching], dtype=np.float64
+            )
+            uniq_vals = np.asarray(
+                [float(r["n_unique_evaluated"]) for r in matching], dtype=np.float64
+            )
+            hit_vals = np.asarray([float(r["cache_hit_rate"]) for r in matching], dtype=np.float64)
+
+            evo_mean = float(np.mean(evo_vals))
+            evo_std = float(np.std(evo_vals, ddof=1)) if evo_vals.size > 1 else 0.0
+            gen_mean = float(np.mean(gen_vals))
+            gen_std = float(np.std(gen_vals, ddof=1)) if gen_vals.size > 1 else 0.0
+            uniq_mean = float(np.mean(uniq_vals))
+            hit_mean = float(np.mean(hit_vals))
+
             ideal_wall_s = ideal_time_by_key[(kernel, opt_mode)]
-            cost_ratio = float(mean_wall_s / max(1e-6, ideal_wall_s))
+            local_cost_ratio = float(evo_mean / max(1e-6, ideal_wall_s))
+            if math.isfinite(e4_p3d_mean) and e4_p3d_mean > 0.0 and exp04_total_evals:
+                ratio_per_run = float(evo_mean / e4_p3d_mean)
+                ratio_per_eval = float(
+                    (evo_mean / float(na_total_evals))
+                    / (e4_p3d_mean / float(exp04_total_evals))
+                )
+            else:
+                ratio_per_run = math.nan
+                ratio_per_eval = math.nan
+
+            offline_by_kernel_mode[kernel][role_name] = {
+                "n_seeds": int(len(matching)),
+                "evolution_time_s_mean": evo_mean,
+                "evolution_time_s_std": evo_std,
+                "mean_generation_time_s_mean": gen_mean,
+                "mean_generation_time_s_std": gen_std,
+                "n_unique_evaluated_mean": uniq_mean,
+                "cache_hit_rate_mean": hit_mean,
+                "exp04_ideal_pareto3d_evolution_time_s_mean": (
+                    e4_p3d_mean if math.isfinite(e4_p3d_mean) else None
+                ),
+                "exp04_ideal_pareto2d_evolution_time_s_mean": (
+                    e4_p2d_mean if math.isfinite(e4_p2d_mean) else None
+                ),
+                "compute_cost_ratio_per_run": (
+                    ratio_per_run if math.isfinite(ratio_per_run) else None
+                ),
+                "compute_cost_ratio_per_eval": (
+                    ratio_per_eval if math.isfinite(ratio_per_eval) else None
+                ),
+                "ideal_matched_wall_time_s": float(ideal_wall_s),
+                "compute_cost_ratio_vs_ideal": local_cost_ratio,
+            }
 
             pooled: list[ArchiveEntry] = []
             for r in matching:
@@ -4043,8 +4573,18 @@ def _run_subgroup4_noise_aware_ga(
                     qpy_path_relative=rel_qpy,
                 )
             )
-            evo_wall_time_by_model[model_id] = mean_wall_s
-            cost_ratio_by_model[model_id] = cost_ratio
+            evo_stats_by_model[model_id] = {
+                "evolution_time_s_mean": evo_mean,
+                "evolution_time_s_std": evo_std,
+                "mean_generation_time_s_mean": gen_mean,
+                "n_unique_evaluated_mean": uniq_mean,
+                "cache_hit_rate_mean": hit_mean,
+                "exp04_ideal_pareto3d_evolution_time_s_mean": e4_p3d_mean,
+                "exp04_ideal_pareto2d_evolution_time_s_mean": e4_p2d_mean,
+                "compute_cost_ratio_per_run": ratio_per_run,
+                "compute_cost_ratio_per_eval": ratio_per_eval,
+                "compute_cost_ratio_vs_ideal": local_cost_ratio,
+            }
             manifest_entries[model_id] = {
                 "model_id": model_id,
                 "kernel": kernel,
@@ -4054,9 +4594,20 @@ def _run_subgroup4_noise_aware_ga(
                 "discovered_gen": int(chosen.discovered_gen),
                 "noisy_val_roc_auc": float(chosen.record.val_roc_auc),
                 "noisy_val_accuracy": float(chosen.record.val_accuracy),
-                "mean_evolution_wall_time_s": mean_wall_s,
+                "mean_evolution_wall_time_s": evo_mean,
+                "evolution_time_s_mean": evo_mean,
+                "evolution_time_s_std": evo_std,
+                "mean_generation_time_s_mean": gen_mean,
+                "n_unique_evaluated_mean": uniq_mean,
+                "cache_hit_rate_mean": hit_mean,
                 "ideal_matched_wall_time_s": ideal_wall_s,
-                "compute_cost_ratio_vs_ideal": cost_ratio,
+                "compute_cost_ratio_vs_ideal": local_cost_ratio,
+                "compute_cost_ratio_per_run": (
+                    ratio_per_run if math.isfinite(ratio_per_run) else None
+                ),
+                "compute_cost_ratio_per_eval": (
+                    ratio_per_eval if math.isfinite(ratio_per_eval) else None
+                ),
                 "qpy_path": rel_qpy,
                 **stats,
             }
@@ -4080,6 +4631,7 @@ def _run_subgroup4_noise_aware_ga(
     manifest_path.write_text(json.dumps(_json_safe(manifest_obj), indent=2) + "\n", encoding="utf-8")
 
     # Fair cross-regime holdout evaluation of frozen Noise-Aware circuits across full combined lambda sweep
+    t0_na_holdout = time.perf_counter()
     na_dedup = deduplicate_catalog_by_signature(na_catalog)
     na_eval_tasks: list[dict[str, Any]] = []
     for g_idx, grp in enumerate(na_dedup):
@@ -4136,6 +4688,7 @@ def _run_subgroup4_noise_aware_ga(
     na_holdout_curve_df = _aggregate_sweep_df(
         na_holdout_per_seed_df, ["lambda_intensity", "model_id"]
     )
+    subgroup4_holdout_wall_time_s = float(time.perf_counter() - t0_na_holdout)
 
     # Build Table 5: Direct cross-regime comparison (Noise-Aware vs Ideal Exp 4 vs Fixed vs Classical RBF)
     compare_roles = {
@@ -4159,6 +4712,13 @@ def _run_subgroup4_noise_aware_ga(
         ignore_index=True,
     )
 
+    exp04_role_to_mode = {
+        "single_obj_best": "single_obj",
+        "pareto2d_knee": "pareto_2d",
+        "pareto3d_knee": "pareto_3d",
+        "pareto3d_shallow": "pareto_3d",
+    }
+
     t5_rows: list[dict[str, Any]] = []
     max_lam = float(max(combined_lambda_grid))
     for mid, grp in combined_all_curves.groupby("model_id", sort=False):
@@ -4178,16 +4738,63 @@ def _run_subgroup4_noise_aware_ga(
 
         role = str(first["role"])
         kernel = str(first["kernel"])
-        if mid in evo_wall_time_by_model:
-            evo_t = evo_wall_time_by_model[str(mid)]
-            cost_r = cost_ratio_by_model[str(mid)]
-        elif role in {"single_obj_best", "pareto2d_knee", "pareto3d_knee", "pareto3d_shallow"}:
-            ref_mode = 0 if role == "single_obj_best" else 2
-            evo_t = ideal_time_by_key.get((kernel, ref_mode), math.nan)
-            cost_r = 1.0
+        if str(mid) in evo_stats_by_model:
+            st = evo_stats_by_model[str(mid)]
+            evo_mean_val = float(st["evolution_time_s_mean"])
+            evo_std_val = float(st["evolution_time_s_std"])
+            gen_mean_val = float(st["mean_generation_time_s_mean"])
+            uniq_mean_val = float(st["n_unique_evaluated_mean"])
+            hit_mean_val = float(st["cache_hit_rate_mean"])
+            e4_p3d_val = float(st["exp04_ideal_pareto3d_evolution_time_s_mean"])
+            e4_p2d_val = float(st["exp04_ideal_pareto2d_evolution_time_s_mean"])
+            ratio_run_val = float(st["compute_cost_ratio_per_run"])
+            ratio_eval_val = float(st["compute_cost_ratio_per_eval"])
+            cost_r_local = float(st["compute_cost_ratio_vs_ideal"])
+        elif role in exp04_role_to_mode:
+            e4_mode = exp04_role_to_mode[role]
+            e4_m = _extract_exp04_mode_timing(exp04_timings, kernel, e4_mode)
+            e4_p3d = _extract_exp04_mode_timing(exp04_timings, kernel, "pareto_3d")
+            e4_p2d = _extract_exp04_mode_timing(exp04_timings, kernel, "pareto_2d")
+            e4_p3d_val = float(e4_p3d["evolution_time_s_mean"]) if e4_p3d is not None else math.nan
+            e4_p2d_val = float(e4_p2d["evolution_time_s_mean"]) if e4_p2d is not None else math.nan
+            if e4_m is not None:
+                evo_mean_val = float(e4_m["evolution_time_s_mean"])
+                evo_std_val = float(e4_m.get("evolution_time_s_std", 0.0))
+                gen_mean_val = float(
+                    e4_m.get(
+                        "mean_generation_time_s_mean",
+                        evo_mean_val / float(exp04_timings.get("num_generations") or 200),
+                    )
+                )
+                uniq_mean_val = float(e4_m.get("n_unique_evaluated_mean", math.nan))
+                hit_mean_val = float(e4_m.get("cache_hit_rate_mean", math.nan))
+                if math.isfinite(e4_p3d_val) and e4_p3d_val > 0.0:
+                    ratio_run_val = float(evo_mean_val / e4_p3d_val)
+                    ratio_eval_val = float(evo_mean_val / e4_p3d_val)
+                else:
+                    ratio_run_val = math.nan
+                    ratio_eval_val = math.nan
+            else:
+                ref_mode = 0 if role == "single_obj_best" else 2
+                evo_mean_val = float(ideal_time_by_key.get((kernel, ref_mode), 0.0))
+                evo_std_val = 0.0
+                gen_mean_val = float(evo_mean_val / max(1, int(na_num_generations)))
+                uniq_mean_val = math.nan
+                hit_mean_val = math.nan
+                ratio_run_val = math.nan
+                ratio_eval_val = math.nan
+            cost_r_local = 1.0
         else:
-            evo_t = 0.0
-            cost_r = 0.0
+            evo_mean_val = 0.0
+            evo_std_val = 0.0
+            gen_mean_val = 0.0
+            uniq_mean_val = 0.0
+            hit_mean_val = 0.0
+            e4_p3d_val = math.nan
+            e4_p2d_val = math.nan
+            ratio_run_val = 0.0
+            ratio_eval_val = 0.0
+            cost_r_local = 0.0
 
         t5_rows.append(
             {
@@ -4208,20 +4815,41 @@ def _run_subgroup4_noise_aware_ga(
                 "R_auc_lam1": float(res["R_auc_nominal"]),
                 "AURC_auc": float(res["AURC_auc"]),
                 "AURC_acc": float(res["AURC_acc"]),
-                "evolution_wall_time_s": float(evo_t),
-                "compute_cost_ratio_vs_ideal": float(cost_r),
+                "evolution_time_s_mean": evo_mean_val,
+                "evolution_time_s_std": evo_std_val,
+                "mean_generation_time_s_mean": gen_mean_val,
+                "n_unique_evaluated_mean": uniq_mean_val,
+                "cache_hit_rate_mean": hit_mean_val,
+                "exp04_ideal_pareto3d_evolution_time_s_mean": e4_p3d_val,
+                "exp04_ideal_pareto2d_evolution_time_s_mean": e4_p2d_val,
+                "compute_cost_ratio_per_run": ratio_run_val,
+                "compute_cost_ratio_per_eval": ratio_eval_val,
+                "evolution_wall_time_s": evo_mean_val,
+                "compute_cost_ratio_vs_ideal": cost_r_local,
             }
         )
     table05_df = pd.DataFrame(t5_rows)
 
     return {
+        "na_catalog": na_catalog,
         "na_history_df": na_history_df,
+        "na_per_seed_df": na_per_seed_df,
         "na_holdout_per_seed_df": na_holdout_per_seed_df,
         "na_holdout_curve_df": na_holdout_curve_df,
         "combined_compare_curves_df": combined_all_curves,
         "table05_df": table05_df,
         "manifest_path_relative": to_repo_relative_path(manifest_path, fallback_base=out_root),
         "manifest": manifest_obj,
+        "offline_timings": {
+            "noise_aware_ga_subgroup_wall_time_s": noise_aware_ga_subgroup_wall_time_s,
+            "total_offline_cpu_equiv_time_s": total_offline_cpu_equiv_time_s,
+            "wall_times_n_jobs_ceiling_s": wall_times_n_jobs_ceiling_s,
+            "exp04_timings_source": exp04_timings.get("source_relative"),
+            "exp04_ga_budget_evals": exp04_total_evals,
+            "exp05_na_ga_budget_evals": na_total_evals,
+            "by_kernel_mode": offline_by_kernel_mode,
+        },
+        "subgroup4_holdout_wall_time_s": subgroup4_holdout_wall_time_s,
     }
 
 
@@ -4856,36 +5484,129 @@ def _plot_fig05_noise_aware_ga_vs_pareto(
     _style_axis_paper(ax_c, fontsize=12)
     _style_boxed_legend(ax_c, loc="lower left", fontsize=8.8)
 
-    # Panel D: Resilience (AURC) vs Wall-Clock Compute Cost Ratio
+    # Panel D: Resilience (AURC) vs Wall-Clock/CPU-Equivalent & Per-Evaluation Cost Ratios
     ax_d = axes[1, 1]
-    ev_t5 = table05_df[table05_df["evolution_wall_time_s"] > 0.0].copy()
+    ev_col = (
+        "evolution_time_s_mean"
+        if "evolution_time_s_mean" in table05_df.columns
+        else "evolution_wall_time_s"
+    )
+    ev_t5 = table05_df[table05_df[ev_col] > 0.0].copy()
+    has_exp04_ratios = (
+        not ev_t5.empty
+        and "compute_cost_ratio_per_run" in ev_t5.columns
+        and "compute_cost_ratio_per_eval" in ev_t5.columns
+        and ev_t5[ev_t5["family"].isin({"noise_aware_single", "noise_aware_pareto3d"})][
+            "compute_cost_ratio_per_eval"
+        ]
+        .dropna()
+        .gt(0.0)
+        .any()
+    )
     if not ev_t5.empty:
-        for _, row in ev_t5.iterrows():
-            fam = str(row["family"])
-            color = FAMILY_COLORS.get(fam, OKABE_ITO["gray"])
-            marker = "D" if str(row["kernel"]) == "pqk" else "o"
-            x_cost = max(1e-3, float(row["compute_cost_ratio_vs_ideal"]))
-            y_aurc = float(row["AURC_auc"])
+        all_x_vals: list[float] = []
+        if has_exp04_ratios:
+            for _, row in ev_t5.iterrows():
+                r_run = float(row["compute_cost_ratio_per_run"])
+                r_eval = float(row["compute_cost_ratio_per_eval"])
+                if not (math.isfinite(r_run) and math.isfinite(r_eval) and r_run > 0 and r_eval > 0):
+                    continue
+                fam = str(row["family"])
+                color = FAMILY_COLORS.get(fam, OKABE_ITO["gray"])
+                marker = "D" if str(row["kernel"]) == "pqk" else "o"
+                y_aurc = float(row["AURC_auc"])
+                all_x_vals.extend([r_run, r_eval])
+                if abs(r_eval - r_run) > 1e-6:
+                    ax_d.plot(
+                        [r_run, r_eval],
+                        [y_aurc, y_aurc],
+                        color=color,
+                        linestyle="-",
+                        linewidth=1.5,
+                        alpha=0.7,
+                        zorder=3,
+                    )
+                    ax_d.scatter(
+                        r_run,
+                        y_aurc,
+                        facecolors="white",
+                        edgecolors=color,
+                        marker=marker,
+                        s=105,
+                        linewidths=1.8,
+                        zorder=4,
+                    )
+                ax_d.scatter(
+                    r_eval,
+                    y_aurc,
+                    color=color,
+                    marker=marker,
+                    s=120,
+                    edgecolors="white",
+                    linewidths=0.9,
+                    zorder=5,
+                )
+                ax_d.annotate(
+                    str(row["display_label"]),
+                    (r_eval, y_aurc),
+                    textcoords="offset points",
+                    xytext=(5, 4),
+                    fontsize=8.0,
+                )
+            ax_d.axvline(1.0, color="#666666", linestyle="--", linewidth=1.2, alpha=0.8)
+            ax_d.scatter([], [], color="#444444", marker="o", s=80, label="Filled: Per-Eval Cost Ratio")
             ax_d.scatter(
-                x_cost,
-                y_aurc,
-                color=color,
-                marker=marker,
-                s=120,
-                edgecolors="white",
-                linewidths=0.9,
-                zorder=4,
+                [],
+                [],
+                facecolors="white",
+                edgecolors="#444444",
+                marker="o",
+                s=80,
+                linewidths=1.6,
+                label="Open: Per-Run CPU-Equiv Ratio",
             )
-            ax_d.annotate(
-                str(row["display_label"]),
-                (x_cost, y_aurc),
-                textcoords="offset points",
-                xytext=(5, 4),
-                fontsize=8.2,
+            ax_d.scatter([], [], color="#444444", marker="D", s=70, label="Diamond: PQK | Circle: FQK")
+            _style_boxed_legend(ax_d, loc="lower right", fontsize=8.2)
+            ax_d.set_xlabel("Cost Ratio vs. Exp 4 Ideal Pareto-3D (Per-Run & Per-Eval)", fontsize=12.5)
+        else:
+            for _, row in ev_t5.iterrows():
+                fam = str(row["family"])
+                color = FAMILY_COLORS.get(fam, OKABE_ITO["gray"])
+                marker = "D" if str(row["kernel"]) == "pqk" else "o"
+                x_cost = max(1e-3, float(row["compute_cost_ratio_vs_ideal"]))
+                y_aurc = float(row["AURC_auc"])
+                all_x_vals.append(x_cost)
+                ax_d.scatter(
+                    x_cost,
+                    y_aurc,
+                    color=color,
+                    marker=marker,
+                    s=120,
+                    edgecolors="white",
+                    linewidths=0.9,
+                    zorder=4,
+                )
+                ax_d.annotate(
+                    str(row["display_label"]),
+                    (x_cost, y_aurc),
+                    textcoords="offset points",
+                    xytext=(5, 4),
+                    fontsize=8.2,
+                )
+            ax_d.axvline(1.0, color="#666666", linestyle="--", linewidth=1.2, alpha=0.8)
+            ax_d.text(
+                0.03,
+                0.05,
+                "Matched-budget local ratio (Exp 4 timings unavailable)",
+                transform=ax_d.transAxes,
+                fontsize=8.5,
+                bbox=dict(facecolor="white", edgecolor="#CCCCCC", alpha=0.9),
             )
-        if float(ev_t5["compute_cost_ratio_vs_ideal"].max()) > 5.0:
+            ax_d.set_xlabel("Evolution Compute Cost Ratio (vs. Ideal Statevector GA)", fontsize=12.5)
+        if all_x_vals and (max(all_x_vals) > 5.0 or min(all_x_vals) < 0.2):
             ax_d.set_xscale("log")
-    ax_d.set_xlabel("Evolution Compute Cost Ratio (vs. Ideal Statevector GA)", fontsize=13)
+    else:
+        ax_d.set_xlabel("Evolution Compute Cost Ratio", fontsize=12.5)
     ax_d.set_ylabel("Combined NISQ Resilience (AURC)", fontsize=13)
     ax_d.set_title("Resilience Gained vs. Evolutionary Compute Cost", fontsize=14, fontweight="bold")
     _style_axis_paper(ax_d, fontsize=12)
@@ -4946,6 +5667,10 @@ def _log_exp05_wandb(
         ("noise-aware-ga-ablation", "lambda1-evolution", "table05", "fig05"),
     ]
 
+    timings = summary.get("timings", {})
+    offline_timings = timings.get("offline_search", {})
+    online_timings = timings.get("online_evaluation", {})
+
     for subgroup, detail, t_key, f_key in subgroup_specs:
         run = wb.init(
             entity=wandb_entity,
@@ -4967,8 +5692,43 @@ def _log_exp05_wandb(
                 png_path = output_dir / fig_entry["png"]
                 if png_path.is_file():
                     payload[f"{subgroup}/{f_key}"] = wb.Image(str(png_path))
+            if subgroup == "noise-aware-ga-ablation" and offline_timings:
+                na_timing_metrics: dict[str, Any] = {
+                    "noise_aware_ga_subgroup_wall_time_s": offline_timings.get(
+                        "noise_aware_ga_subgroup_wall_time_s"
+                    ),
+                    "total_offline_cpu_equiv_time_s": offline_timings.get(
+                        "total_offline_cpu_equiv_time_s"
+                    ),
+                    "wall_times_n_jobs_ceiling_s": offline_timings.get(
+                        "wall_times_n_jobs_ceiling_s"
+                    ),
+                    "n_jobs_effective": timings.get("hardware", {}).get("n_jobs_effective"),
+                }
+                for k_name, modes_map in offline_timings.get("by_kernel_mode", {}).items():
+                    for m_name, m_stats in modes_map.items():
+                        prefix = f"{k_name}_{m_name}"
+                        for metric_key in (
+                            "evolution_time_s_mean",
+                            "evolution_time_s_std",
+                            "mean_generation_time_s_mean",
+                            "cache_hit_rate_mean",
+                            "compute_cost_ratio_per_run",
+                            "compute_cost_ratio_per_eval",
+                        ):
+                            val = m_stats.get(metric_key)
+                            if val is not None:
+                                na_timing_metrics[f"{prefix}_{metric_key}"] = val
+                for mk, mv in na_timing_metrics.items():
+                    if mv is not None:
+                        payload[f"{subgroup}/{mk}"] = mv
+                run_summary = getattr(run, "summary", None)
+                if run_summary is not None:
+                    for mk, mv in na_timing_metrics.items():
+                        if mv is not None:
+                            run_summary[mk] = mv
             if payload:
-                wb.log(payload)
+                wb.log(_json_safe(payload))
         finally:
             wb.finish()
 
@@ -4984,7 +5744,20 @@ def _log_exp05_wandb(
         reinit=True,
     )
     try:
-        wb.log(_json_safe({"summary/highlights": summary["highlights"]}))
+        summary_log_payload: dict[str, Any] = {
+            "summary/highlights": summary["highlights"],
+            "summary/total_pipeline_wall_time_s": timings.get("total_pipeline_wall_time_s"),
+            "summary/noise_aware_ga_subgroup_wall_time_s": offline_timings.get(
+                "noise_aware_ga_subgroup_wall_time_s"
+            ),
+            "summary/total_offline_cpu_equiv_time_s": offline_timings.get(
+                "total_offline_cpu_equiv_time_s"
+            ),
+            "summary/clean_single_thread_pass_wall_time_s": online_timings.get(
+                "clean_single_thread_pass_wall_time_s"
+            ),
+        }
+        wb.log(_json_safe(summary_log_payload))
         log_fn = getattr(run, "log_artifact", None) or getattr(wb, "log_artifact", None)
         if getattr(wb, "Artifact", None) is not None and log_fn is not None:
             art = wb.Artifact(
@@ -5082,7 +5855,7 @@ def run_nisq_noise_experiment(
     X_holdout_full, y_holdout_full = dataset_bundle["splits"]["holdout_10k"]
     X_pool_5k, y_pool_5k = dataset_bundle["splits"]["quantum_5k"]
 
-    # 2. Resolve Exp 4 frozen circuits + construct unified catalog
+    # 2. Resolve Exp 4 frozen circuits + optional Exp 4 offline timings + construct unified catalog
     exp04_manifest_info = resolve_exp04_circuits_manifest(
         exp04_dir=exp04_dir,
         exp04_cache_dir=exp04_cache_dir,
@@ -5090,6 +5863,11 @@ def run_nisq_noise_experiment(
         out_root=out_root,
         dry_run=dry_run,
         api_factory=api_factory,
+    )
+    exp04_offline_timings = _load_exp04_offline_timings(
+        exp04_manifest_info,
+        exp04_dir=exp04_dir,
+        out_root=out_root,
     )
     catalog = build_exp05_circuit_catalog(exp04_manifest_info, out_root=out_root)
     dedup_groups = deduplicate_catalog_by_signature(catalog)
@@ -5224,6 +6002,7 @@ def run_nisq_noise_experiment(
             "accuracy_mean",
             "brier_score_mean",
             "mean_purity_mean",
+            "total_online_time_s_mean",
         ],
     )
     write_table_csv_and_tex(
@@ -5243,6 +6022,7 @@ def run_nisq_noise_experiment(
             "roc_auc_mean",
             "accuracy_mean",
             "mean_purity_mean",
+            "total_online_time_s_mean",
             "mcnemar_p_vs_single_obj",
             "mcnemar_p_vs_rbf",
         ],
@@ -5250,6 +6030,7 @@ def run_nisq_noise_experiment(
 
     # 5. Run Subgroup 3: Retention Indices, Structural Correlations & Noisy Kernel Geometry
     print(f"[{EXPERIMENT_NAME}] Running Subgroup 3: noise-kernel-geometry-and-retention ...")
+    t0_sg3 = time.perf_counter()
     sg3 = _run_subgroup3_retention_and_geometry(
         dedup_groups,
         table01_df,
@@ -5264,6 +6045,7 @@ def run_nisq_noise_experiment(
         dm_batch_size=int(dm_batch_size),
         n_jobs=eff_jobs,
     )
+    subgroup3_geometry_wall_time_s = float(time.perf_counter() - t0_sg3)
     table03_df = sg3["table03_df"]
     corr_df = sg3["corr_df"]
     table04_df = sg3["table04_df"]
@@ -5342,9 +6124,11 @@ def run_nisq_noise_experiment(
         frozen_na_dir=frozen_na_dir,
         out_root=out_root,
         n_jobs=eff_jobs,
+        exp04_offline_timings=exp04_offline_timings,
     )
     table05_df = sg4["table05_df"]
     sg4["na_history_df"].to_csv(tables_dir / "noise_aware_ga_history.csv", index=False)
+    sg4["na_per_seed_df"].to_csv(tables_dir / "noise_aware_ga_per_seed.csv", index=False)
     sg4["na_holdout_per_seed_df"].to_csv(tables_dir / "noise_aware_holdout_per_seed.csv", index=False)
     sg4["combined_compare_curves_df"].to_csv(
         tables_dir / "noise_aware_holdout_comparison.csv", index=False
@@ -5367,11 +6151,33 @@ def run_nisq_noise_experiment(
             "transpiled_n_cx",
             "roc_auc_lam0",
             "roc_auc_lam1",
-            "roc_auc_lam_max",
             "AURC_auc",
-            "evolution_wall_time_s",
-            "compute_cost_ratio_vs_ideal",
+            "evolution_time_s_mean",
+            "mean_generation_time_s_mean",
+            "cache_hit_rate_mean",
+            "compute_cost_ratio_per_run",
+            "compute_cost_ratio_per_eval",
         ],
+    )
+
+    # 6b. Dedicated contention-free single-threaded online benchmark pass (lambda in {0.0, 1.0})
+    clean_bench = _run_clean_single_thread_online_benchmark(
+        catalog,
+        sg4["na_catalog"],
+        splits_by_seed,
+        X_test,
+        y_test,
+        encoder_name=encoder,
+        seeds=seeds,
+        c_grid=c_grid,
+        pqk_gamma_grid=pqk_gamma_grid,
+        rbf_gamma_grid=rbf_gamma_grid,
+        cv_folds=cv_folds,
+        dm_batch_size=int(dm_batch_size),
+        dry_run=dry_run,
+    )
+    clean_bench["df"].to_csv(
+        tables_dir / "online_timing_clean_single_thread.csv", index=False
     )
 
     # 7. Generate all 5 publication-quality figures (PDF + 300 DPI PNG)
@@ -5432,14 +6238,35 @@ def run_nisq_noise_experiment(
         & (corr_df["structural_metric"] == "transpiled_n_cx")
     ]
 
-    elapsed_total = time.perf_counter() - t0_total
+    elapsed_total = float(time.perf_counter() - t0_total)
+    timings_block: dict[str, Any] = {
+        "hardware": {
+            "detected_cpus": int(hardware["detected_cpus"]),
+            "available_ram_gb": hardware.get("mem_available_gb"),
+            "requested_n_jobs": hardware["requested_n_jobs"],
+            "n_jobs_effective": int(eff_jobs),
+            "density_matrix_batch_size": int(hardware["dm_batch_size"]),
+        },
+        "offline_search": sg4["offline_timings"],
+        "online_evaluation": {
+            "subgroup1_mechanistic_wall_time_s": float(sg12["subgroup1_mechanistic_wall_time_s"]),
+            "subgroup2_combined_wall_time_s": float(sg12["subgroup2_combined_wall_time_s"]),
+            "subgroup3_geometry_wall_time_s": float(subgroup3_geometry_wall_time_s),
+            "subgroup4_holdout_wall_time_s": float(sg4["subgroup4_holdout_wall_time_s"]),
+            "clean_single_thread_pass_wall_time_s": float(clean_bench["wall_time_s"]),
+            "sweep_timing_mode": "parallel_workers_blas1",
+            "clean_single_thread_benchmark": clean_bench["benchmark"],
+        },
+        "total_pipeline_wall_time_s": elapsed_total,
+    }
     summary: dict[str, Any] = {
         "experiment": EXPERIMENT_NAME,
         "dry_run": bool(dry_run),
-        "elapsed_total_s": float(elapsed_total),
+        "elapsed_total_s": elapsed_total,
         "output_dir": to_repo_relative_path(out_root, fallback_base=out_root),
         "encoder": encoder,
         "hardware": hardware,
+        "timings": timings_block,
         "dataset_integrity": {
             "source_mode": dataset_bundle["source_mode"],
             "dataset_dir": to_repo_relative_path(
@@ -5456,6 +6283,7 @@ def run_nisq_noise_experiment(
         "exp04_source": {
             "source_mode": exp04_manifest_info["source_mode"],
             "manifest_path": exp04_manifest_info["manifest_path_relative"],
+            "exp04_timings_source": exp04_offline_timings.get("source_relative"),
             "n_catalog_roles": int(len(catalog)),
             "n_unique_circuits": int(len(dedup_groups)),
         },
@@ -5555,8 +6383,10 @@ def run_nisq_noise_experiment(
                 "structural_correlations_csv": "tables/structural_correlations.csv",
                 "fqk_swap_vs_cu_csv": "tables/fqk_swap_vs_compute_uncompute_diag.csv",
                 "noise_aware_ga_history_csv": "tables/noise_aware_ga_history.csv",
+                "noise_aware_ga_per_seed_csv": "tables/noise_aware_ga_per_seed.csv",
                 "noise_aware_holdout_comparison_csv": "tables/noise_aware_holdout_comparison.csv",
                 "noise_aware_holdout_per_seed_csv": "tables/noise_aware_holdout_per_seed.csv",
+                "online_timing_clean_single_thread_csv": "tables/online_timing_clean_single_thread.csv",
             },
             "figures": {
                 "fig01_pdf": figures["fig01"]["pdf"],
