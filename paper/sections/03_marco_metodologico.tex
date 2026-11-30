@@ -7,7 +7,26 @@
 \subsection{Formulación y Optimización de la Línea Base Clásica}
 \label{subsec:metodologia_clasica}
 
-\textit{[Subapartado reservado para consolidar el protocolo exacto del Experimento 2: SVM clásico con kernels lineal, polinomial, RBF y sigmoidal, calibración sigmoide y curvas de aprendizaje clásicas hasta $N = 50\,000$.]}
+Con el fin de establecer una referencia clásica rigurosa bajo condiciones idénticas de evaluación y cero fuga de datos, se formulan Máquinas de Soporte Vectorial (SVM) de margen blando~\cite{cortes1995}. Dado un conjunto de entrenamiento $\{(\mathbf{x}_i, y_i)\}_{i=1}^{N}$ con $y_i \in \{-1, +1\}$, la función de decisión en su forma dual viene dada por:
+\begin{equation}
+    f(\mathbf{x}) = \sum_{i=1}^{N} \alpha_i y_i K(\mathbf{x}_i, \mathbf{x}) + b,
+    \label{eq:svm_dual}
+\end{equation}
+donde los multiplicadores de Lagrange $0 \le \alpha_i \le C$ identifican los vectores de soporte y $C > 0$ regula el compromiso entre amplitud del margen y penalización de errores. Se evalúan cuatro familias canónicas de núcleo $K(\mathbf{x}_i, \mathbf{x}_j)$:
+\begin{itemize}
+    \item \textbf{Lineal:} $K_{\mathrm{lin}}(\mathbf{x}_i, \mathbf{x}_j) = \mathbf{x}_i^\top \mathbf{x}_j$.
+    \item \textbf{Polinomial:} $K_{\mathrm{poly}}(\mathbf{x}_i, \mathbf{x}_j) = (\gamma\,\mathbf{x}_i^\top \mathbf{x}_j + r)^d$, con $d \in \{2, 3, 4\}$ y $r \in \{0, 1\}$.
+    \item \textbf{Base Radial (RBF):} $K_{\mathrm{RBF}}(\mathbf{x}_i, \mathbf{x}_j) = \exp\!\left(-\gamma \|\mathbf{x}_i - \mathbf{x}_j\|_2^2\right)$, con $\gamma > 0$.
+    \item \textbf{Sigmoidal:} $K_{\mathrm{sig}}(\mathbf{x}_i, \mathbf{x}_j) = \tanh(\gamma\,\mathbf{x}_i^\top \mathbf{x}_j + r)$, con $r \in \{-1, 0, 1\}$.
+\end{itemize}
+
+El protocolo del Experimento~2 garantiza la integridad de los conjuntos oficiales del Experimento~1 mediante verificación criptográfica SHA-256 y encapsula todo el preprocesamiento dentro de tuberías cerradas (\texttt{sklearn.pipeline.Pipeline}), evitando cualquier fuga estadística entre particiones. El estudio se estructura en cuatro etapas secuenciales:
+\begin{enumerate}
+    \item \textbf{Ablación de preprocesamiento:} comparación por validación cruzada estratificada de cinco particiones ($N_{\mathrm{tune}} = 10\,000$ extraído de \texttt{dev\_50k}, semilla $42$, 8 variables crudas y SVM RBF base) entre seis transformadores: \texttt{StandardScaler}, \texttt{RobustScaler}, \texttt{MinMax}$([0, 2\pi])$, un transformador propio de recorte porcentual \texttt{P01-P99} (cuantiles ajustados exclusivamente sobre cada partición de entrenamiento) seguido de \texttt{MinMax}$([0, 2\pi])$, y \texttt{QuantileTransformer} con salidas normal y uniforme.
+    \item \textbf{Búsqueda exhaustiva de hiperparámetros:} fijando el preprocesador ganador, se optimizan $(C, \gamma, d, r)$ y el balanceo de clases (\texttt{class\_weight} $\in \{\mathrm{None}, \mathrm{balanced}\}$) por 5-fold CV maximizando ROC-AUC sobre la función de decisión. Para RBF se aplica una rejilla gruesa seguida de un refinamiento logarítmico local $5 \times 5$ para certificar un óptimo estrictamente interior, fijando límites de salvaguarda SMO de \texttt{max\_iter} $= 1.5 \times 10^5$ en búsqueda y $5 \times 10^5$ en ajuste final para los núcleos polinomial y sigmoidal.
+    \item \textbf{Comparativa 8 crudas frente a 18 completas en \texttt{dev\_50k}:} los cuatro núcleos sintonizados se reentrenan sobre el conjunto de desarrollo completo ($N = 50\,000$) tanto en 8 como en 18 dimensiones. Para RBF se realiza además una sintonización 2D dedicada en 18 dimensiones y una verificación de escala en $50\,000$ eventos ($C \in \{0.25 C^*, C^*, 2 C^*, 5 C^*\}$ sobre partición interna 80/20). Los ajustes finales se ejecutan de forma secuencial para registrar tiempos limpios ($t_{\mathrm{fit}}$, $t_{\mathrm{pred}}$), incorporan calibración sigmoide interna de 5 pliegues (Platt scaling) para el puntaje de Brier y se evalúan sobre el conjunto sellado \texttt{holdout\_10k} ($10\,000$ eventos) con intervalos de confianza \textit{bootstrap} al $95\%$ ($B = 1\,000$) y pruebas pareadas exactas de McNemar.
+    \item \textbf{Curvas de aprendizaje clásicas:} evaluación de los mejores modelos RBF y Lineal en 8 variables crudas sobre \texttt{holdout\_10k} cubriendo el régimen cuántico comparable ($N \in \{100, 200, 400, 800, 1\,000, 2\,000\}$, cinco semillas, contrastando entrenamiento desde \texttt{quantum\_pool\_5k} balanceado 50/50 frente a \texttt{dev\_50k} estratificado) y el régimen asintótico ($N \in \{5\,000, 10\,000, 20\,000, 50\,000\}$).
+\end{enumerate}
 
 \subsection{Máquinas de Soporte Vectorial Cuántico con Circuitos Fijos (FQK y PQK)}
 \label{subsec:metodologia_qsvm}
