@@ -708,6 +708,63 @@ def _parameter_index(param: Any) -> int:
     raise ValueError(f"Expected ParameterVectorElement named 'x[k]', got {name!r}")
 
 
+def resolve_circuit_parameter_indices(
+    circuit: QuantumCircuit,
+    *,
+    num_features: int | None = None,
+) -> dict[Any, int]:
+    """Deterministically map circuit parameters to feature column indices [0..num_features-1].
+
+    Preserves explicit vector indices for single ParameterVector circuits (e.g. 'x[0]'..'x[7]')
+    and falls back to Qiskit's canonical `list(circuit.parameters)` ordering for arbitrary
+    GA-evolved parameter names (matching `FidelityQuantumKernel` and `squlearn.QiskitEncodingCircuit`).
+    """
+    n_feat = int(num_features if num_features is not None else circuit.num_qubits)
+    params_list = list(circuit.parameters)
+    if not params_list:
+        return {}
+
+    parsed: dict[Any, int] = {}
+    vec_names: set[str] = set()
+    all_vector_like = True
+    for param in params_list:
+        name = getattr(param, "name", str(param))
+        if "[" in name and name.endswith("]"):
+            prefix, rest = name.split("[", 1)
+            try:
+                idx = int(rest[:-1])
+            except ValueError:
+                all_vector_like = False
+                break
+            if 0 <= idx < n_feat:
+                vec_names.add(prefix)
+                parsed[param] = idx
+            else:
+                all_vector_like = False
+                break
+        else:
+            all_vector_like = False
+            break
+
+    if (
+        all_vector_like
+        and len(vec_names) == 1
+        and len(set(parsed.values())) == len(params_list)
+    ):
+        return parsed
+
+    if len(params_list) > n_feat:
+        raise ValueError(
+            f"Circuit has {len(params_list)} parameters, exceeding num_features={n_feat}."
+        )
+    return {param: idx for idx, param in enumerate(params_list)}
+
+
+_ELEMENTARY_VECTORIZED_GATES: frozenset[str] = frozenset(
+    {"rx", "ry", "rz", "p", "h", "cx", "barrier"}
+)
+
+
 class VectorizedStatevectorEngine:
     """Exact O(N) vectorized NumPy statevector simulator for parameterized Qiskit circuits."""
 
@@ -719,11 +776,14 @@ class VectorizedStatevectorEngine:
     ) -> None:
         self.num_qubits = int(circuit.num_qubits)
         self.batch_size = max(1, int(batch_size))
-        transpiled = transpile(
-            circuit,
-            basis_gates=["rx", "ry", "rz", "p", "h", "cx"],
-            optimization_level=0,
-        )
+        if all(inst.operation.name in _ELEMENTARY_VECTORIZED_GATES for inst in circuit.data):
+            transpiled = circuit
+        else:
+            transpiled = transpile(
+                circuit,
+                basis_gates=["rx", "ry", "rz", "p", "h", "cx"],
+                optimization_level=0,
+            )
         self.global_phase = float(transpiled.global_phase)
         self._compiled_gates = self._compile_circuit(transpiled)
         # Precompute 1-RDM slices for fast Pauli expectations
@@ -738,7 +798,9 @@ class VectorizedStatevectorEngine:
     def _compile_circuit(self, transpiled: QuantumCircuit) -> list[_CompiledGate]:
         n = self.num_qubits
         syms = [sp.Symbol(f"x_{k}") for k in range(n)]
-        param_to_idx: dict[Any, int] = {p: _parameter_index(p) for p in transpiled.parameters}
+        param_to_idx: dict[Any, int] = resolve_circuit_parameter_indices(
+            transpiled, num_features=n
+        )
         compiled: list[_CompiledGate] = []
 
         for inst in transpiled.data:
