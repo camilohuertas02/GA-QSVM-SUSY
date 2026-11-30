@@ -21,8 +21,11 @@ from ga_qsvm.datasets.susy import (
 )
 from ga_qsvm.experiments.classical_svm import (
     MANIFEST_FILENAME,
+    MAX_ITER_SAFEGUARD_FINAL,
+    MAX_ITER_SAFEGUARD_GRID,
     REQUIRED_DATASET_FILES,
     PercentileClipMinMaxScaler,
+    build_kernel_grids,
     configure_blas_threads,
     exact_mcnemar_test,
     resolve_and_load_datasets,
@@ -268,6 +271,29 @@ def test_exact_mcnemar_test_known_case():
     assert res["significant_0_05"] is True
 
 
+def test_poly_grid_and_max_iter_safeguard_constants():
+    assert MAX_ITER_SAFEGUARD_GRID == 150_000
+    assert MAX_ITER_SAFEGUARD_FINAL == 500_000
+
+    full_grids = build_kernel_grids(dry_run=False)
+    poly_full = full_grids["poly"]
+    c_vals = {cfg["C"] for cfg in poly_full}
+    deg_vals = {cfg["degree"] for cfg in poly_full}
+    coef0_vals = {cfg["coef0"] for cfg in poly_full}
+    gamma_vals = {cfg["gamma"] for cfg in poly_full}
+
+    assert c_vals == {0.001, 0.01, 0.1, 1.0, 10.0}
+    assert deg_vals == {2, 3, 4}
+    assert coef0_vals == {0.0, 1.0}
+    assert gamma_vals == {"scale", 0.01, 0.1}
+    assert len(poly_full) == 90
+
+    dry_grids = build_kernel_grids(dry_run=True)
+    dry_c_vals = {cfg["C"] for cfg in dry_grids["poly"]}
+    assert 0.001 in dry_c_vals
+    assert 0.01 in dry_c_vals
+
+
 # ---------------------------------------------------------------------------
 # 4 & 5. End-to-end --dry-run smoke test + portability + W&B taxonomy verification
 # ---------------------------------------------------------------------------
@@ -363,6 +389,8 @@ def test_exp02_dry_run_end_to_end_outputs_portability_and_wandb(tmp_path, monkey
 
     assert (out_dir / "tables" / "rbf_grid_coarse.csv").is_file()
     assert (out_dir / "tables" / "rbf_grid_refined.csv").is_file()
+    assert (out_dir / "tables" / "rbf_grid_all18_coarse.csv").is_file()
+    assert (out_dir / "tables" / "rbf_grid_all18_refined.csv").is_file()
     assert (out_dir / "tables" / "learning_curve_per_seed.csv").is_file()
 
     # Check table contents
@@ -374,6 +402,7 @@ def test_exp02_dry_run_end_to_end_outputs_portability_and_wandb(tmp_path, monkey
     assert t3["roc_auc_ci_low"].notna().all()
     t4 = pd.read_csv(out_dir / "tables" / "table_04_mcnemar_tests.csv")
     assert len(t4) == 10
+    t5 = pd.read_csv(out_dir / "tables" / "table_05_learning_curve.csv")
 
     # Verify all 5 figures exist in both PDF and PNG
     expected_figures = [
@@ -396,13 +425,56 @@ def test_exp02_dry_run_end_to_end_outputs_portability_and_wandb(tmp_path, monkey
     assert summary["experiment"] == "exp02-classical-svm"
     for hw_key in ("cpu_count", "n_jobs_requested", "n_jobs_effective", "ram_gb", "cache_size_mb"):
         assert hw_key in summary["hardware"]
+
+    # Fix 1: Verify dedicated 18D (C, gamma) RBF tuning and registered relative CSV paths
+    assert summary["paths"]["tables"]["rbf_grid_all18_coarse"]["csv"] == "tables/rbf_grid_all18_coarse.csv"
+    assert summary["paths"]["tables"]["rbf_grid_all18_refined"]["csv"] == "tables/rbf_grid_all18_refined.csv"
+    sg3_summary = summary["subgroup3_feature_comparison"]
+    assert "rbf_all_18_tuning" in sg3_summary
+    tuning_18d = sg3_summary["rbf_all_18_tuning"]
+    for key in ("best_params", "best_roc_auc", "coarse_center", "optimum_is_interior", "max_iter_hits"):
+        assert key in tuning_18d
+    assert np.isclose(
+        sg3_summary["rbf_50k_scale_check"]["all_18"]["c_star_from_10k"],
+        tuning_18d["best_params"]["C"],
+        atol=1e-12,
+    )
+    assert sg3_summary["effective_params_50k"]["all_18__rbf"]["gamma"] == tuning_18d["best_params"]["gamma"]
+
+    # Fix 2: Verify split max_iter protocol constants in exp02_summary.json
+    protocol = summary["protocol"]
+    assert "max_iter_safeguard_grid" in protocol
+    assert "max_iter_safeguard_final" in protocol
+    assert 0 < protocol["max_iter_safeguard_grid"] < protocol["max_iter_safeguard_final"]
+
+    # Fix 3: Verify exact numerical parity between table_03 (low_level_8) and table_05 (stratified, full dev)
+    full_dev_n = int(protocol["dev_rows_used"])
+    assert summary["subgroup4_learning_curve"]["params_used"]["rbf"] == sg3_summary["effective_params_50k"]["low_level_8__rbf"]
+    assert summary["subgroup4_learning_curve"]["params_used"]["linear"] == sg3_summary["effective_params_50k"]["low_level_8__linear"]
+    for kernel in ("rbf", "linear"):
+        row_t3 = t3[(t3["feature_set"] == "low_level_8") & (t3["kernel"] == kernel)].iloc[0]
+        row_t5 = t5[
+            (t5["kernel"] == kernel)
+            & (t5["pool"] == "stratified")
+            & (t5["n_train"] == full_dev_n)
+        ].iloc[0]
+        assert np.isclose(row_t3["accuracy"], row_t5["accuracy_mean"], atol=1e-12)
+        assert np.isclose(row_t3["roc_auc"], row_t5["roc_auc_mean"], atol=1e-12)
+        assert np.isclose(row_t3["pr_auc"], row_t5["pr_auc_mean"], atol=1e-12)
+        assert np.isclose(row_t3["n_support_vectors"], row_t5["n_support_vectors_mean"], atol=1e-12)
+        assert np.isclose(row_t3["support_vector_ratio"], row_t5["support_vector_ratio_mean"], atol=1e-12)
+        assert np.isclose(row_t3["fit_time_s"], row_t5["fit_time_s_mean"], atol=1e-12)
+        assert np.isclose(row_t3["predict_time_s"], row_t5["predict_time_s_mean"], atol=1e-12)
+
     _assert_no_absolute_paths_in_obj(summary)
 
-    # Also verify no absolute paths leaked into CSV tables
-    for csv_file in (out_dir / "tables").glob("*.csv"):
-        text = csv_file.read_text(encoding="utf-8")
-        assert "/home/" not in text
-        assert "/tmp/" not in text
+    # Also verify no absolute paths leaked into any generated table file (.csv or .tex)
+    for table_file in (out_dir / "tables").iterdir():
+        if table_file.suffix in {".csv", ".tex"}:
+            text = table_file.read_text(encoding="utf-8")
+            assert "/home/" not in text
+            assert "/Users/" not in text
+            assert "/tmp/" not in text
 
     # Verify W&B taxonomy (4 subgroup runs + 1 experiment-results artifact)
     assert len(init_calls) == 4
