@@ -1,0 +1,26 @@
+\begin{table}[htbp]
+\centering
+\caption{Diagnóstico geométrico y espectral de matrices de Gram representativas ($N_{\mathrm{diag}} = 400$ eventos balanceados ordenados por clase) para FQK y PQK. Se reportan la varianza fuera de diagonal $\mathrm{Var}(K_{i\neq j})$, la brecha media intraclase--interclase $\Delta K$, el rango efectivo espectral $r_{\mathrm{eff}} \in [1, 400]$, la energía acumulada en los cinco mayores valores propios ($E_5$) y el alineamiento centrado kernel--etiqueta ($\mathrm{cKTA}$).}
+\label{tab:exp03_kernel_geometry}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lcrr|rrrrr|rrrrr}
+\toprule
+& & & & \multicolumn{5}{c|}{\textbf{FQK}} & \multicolumn{5}{c}{\textbf{PQK}} \\
+\textbf{Ansatz} & \textbf{Reps} & $\mathbf{d_{\mathrm{tr}}}$ & $\mathbf{n_{\mathrm{CX}}}$ & $\mathbf{Var(K_{i\neq j})}$ & $\boldsymbol{\Delta K}$ & $\mathbf{r_{\mathrm{eff}}}$ & $\mathbf{E_5}$ & \textbf{cKTA} & $\mathbf{Var(K_{i\neq j})}$ & $\boldsymbol{\Delta K}$ & $\mathbf{r_{\mathrm{eff}}}$ & $\mathbf{E_5}$ & \textbf{cKTA} \\
+\midrule
+\texttt{ZFeatureMap} & 1 & 3 & 0 & $6.49\times 10^{-4}$ & $0.0025$ & $353.4$ & $0.037$ & $0.0666$ & $9.85\times 10^{-3}$ & $0.0204$ & $17.60$ & $0.606$ & $0.1124$ \\
+                     & 3 & 9 & 0 & $6.58\times 10^{-3}$ & $0.0086$ & $156.3$ & $0.205$ & $0.0753$ & $4.03\times 10^{-4}$ & $0.0023$ & $1.66$ & $0.948$ & $0.0732$ \\
+\texttt{EfficientSU2} & 1 & 11 & 7 & $1.03\times 10^{-3}$ & $0.0044$ & $332.0$ & $0.056$ & $0.0791$ & $2.86\times 10^{-3}$ & $0.0081$ & $1.79$ & $0.959$ & $0.1363$ \\
+(\texttt{linear})     & 3 & 19 & 21 & $1.34\times 10^{-4}$ & $0.0007$ & $387.9$ & $0.027$ & $0.0556$ & $3.20\times 10^{-2}$ & $0.0051$ & $35.83$ & $0.527$ & $0.0336$ \\
+\texttt{ZZ-Linear}    & 1 & 24 & 14 & $1.02\times 10^{-4}$ & $0.0005$ & $391.2$ & $0.024$ & $0.0537$ & $1.63\times 10^{-2}$ & $0.0047$ & $8.46$ & $0.737$ & $0.0411$ \\
+                      & 3 & 42 & 42 & $1.97\times 10^{-4}$ & $0.0005$ & $384.3$ & $0.034$ & $0.0534$ & $1.21\times 10^{-2}$ & $0.0020$ & $11.22$ & $0.684$ & $0.0280$ \\
+\texttt{Pauli-Linear} & 1 & 27 & 14 & $1.11\times 10^{-4}$ & $0.0006$ & $390.6$ & $0.025$ & $0.0550$ & $4.10\times 10^{-4}$ & $0.0015$ & $1.65$ & $0.948$ & $0.0592$ \\
+                      & 3 & 51 & 42 & $8.20\times 10^{-5}$ & $0.0005$ & $392.6$ & $0.025$ & $0.0546$ & $5.99\times 10^{-3}$ & $0.0046$ & $5.55$ & $0.780$ & $0.0566$ \\
+\texttt{ZZ-Full}      & 1 & 42 & 56 & $5.31\times 10^{-5}$ & $0.0006$ & $393.7$ & $0.025$ & $0.0559$ & $4.38\times 10^{-5}$ & $0.0003$ & $1.05$ & $0.997$ & $0.0704$ \\
+                      & 3 & 96 & 168 & $\mathbf{1.85\times 10^{-5}}$ & $\mathbf{0.00003}$ & $\mathbf{397.6}$ & $\mathbf{0.019}$ & $\mathbf{0.0502}$ & $3.53\times 10^{-5}$ & $0.0001$ & $1.06$ & $0.996$ & $0.0382$ \\
+\midrule
+\multicolumn{4}{l|}{\textbf{Promedio global (18 configuraciones)}} & $7.40\times 10^{-4}$ & $0.0017$ & $362.1$ & $0.044$ & $0.0596$ & $7.27\times 10^{-3}$ & $0.0054$ & $7.61$ & $0.849$ & $0.0785$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}

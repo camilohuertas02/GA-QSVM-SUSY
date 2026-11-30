@@ -4,4 +4,91 @@
 \section{QSVM con Circuitos Fijos y Optimización Evolutiva Multiobjetivo}
 \label{sec:resultados_cuanticos}
 
-\textit{[Pendiente de resultados de los Experimentos 3 y 4: evaluación de FQK y PQK con ansätze estáticos (Z, ZZ, Pauli, EfficientSU2, TwoLocal) frente a GA-QSVM monoobjetivo y multiobjetivo (Frente de Pareto entre precisión y profundidad del circuito).]}
+Con el fin de establecer una línea base cuántica rigurosa y aislar el aporte específico del diseño evolutivo de circuitos, esta sección analiza primero el comportamiento de los modelos QSVM con \textit{ansätze} estáticos sobre las ocho observables cinemáticas crudas de SUSY (Experimento~3), evaluando sucesivamente la codificación angular, el barrido de profundidad y topología, la geometría espectral de las matrices de Gram y las curvas de aprendizaje frente al control clásico SVM RBF. Posteriormente se contrastan estos límites estructurales con la optimización evolutiva multiobjetivo GA-QSVM.
+
+\subsection{Ablación Factorial de Codificación Angular}
+\label{subsec:exp03_angular_ablation}
+
+Partiendo del diagnóstico de colas pesadas de la Sección~\ref{sec:caracterizacion}, se realizó una ablación factorial $3 \times 2$ combinando tres familias de transformación (\textit{MinMax}, recorte $P_1\text{--}P_{99}$ + \textit{MinMax} y transformación cuantil uniforme) con dos dominios angulares ($[0, 2\pi]$ frente a $[0, \pi]$) sobre dos circuitos representativos (\texttt{ZFeatureMap} y \texttt{ZZ-Linear} con $r = 1$) en FQK y PQK ($N_{\mathrm{train}} = 1\,000$, 3 semillas). Los resultados se sintetizan en la Tabla~\ref{tab:exp03_angular_ablation} y la Figura~\ref{fig:exp03_angular}.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{fig01_angular_encoding_ablation.pdf}
+    \caption{Impacto factorial de seis esquemas de codificación angular ($[0, 2\pi]$ frente a $[0, \pi]$) sobre el desempeño en ROC-AUC y exactitud de \texttt{ZFeatureMap} y \texttt{ZZ-Linear} ($r=1$) bajo núcleos FQK y PQK en \texttt{holdout\_10k}.}
+    \label{fig:exp03_angular}
+\end{figure}
+
+El hallazgo dominante es el efecto del dominio angular: restringir la codificación al intervalo $[0, \pi]$ incrementa el rendimiento medio global en $+0.0705$ de ROC-AUC en validación cruzada ($0.7235$ frente a $0.6530$), $+0.0768$ en \texttt{holdout\_10k} ($0.7187$ frente a $0.6418$) y $+5.98$ puntos porcentuales en exactitud ($66.58\%$ frente a $60.59\%$). Físicamente, la codificación en $[0, 2\pi]$ induce plegamiento de fase ($0 \equiv 2\pi$ en rotaciones locales y $0 \equiv \pi$ en las puertas de fase $P(2x)$ de los mapas $Z/ZZ$), acercando en el espacio de Hilbert eventos ubicados en extremos opuestos de las colas cinemáticas.
+
+La tabla revela además una interacción instructiva entre escalamiento y entrelazamiento. Sobre el circuito separable \texttt{ZFeatureMap}-PQK, \texttt{MinMax}$([0,\pi])$ alcanza el pico puntual más alto ($\text{ROC-AUC} = 0.8422$, exactitud $77.09\%$), pero colapsa hasta niveles casi aleatorios en \texttt{ZZ-Linear}-FQK ($0.5269$ en \textit{holdout}). En contraste, la transformación cuantil uniforme en $[0, \pi]$ (\texttt{quantile\_uniform\_0\_pi}) preserva una respuesta consistente incluso en circuitos entrelazados (\texttt{ZZ-Linear}-FQK $= 0.6738$), logrando la mayor media transversal en validación cruzada ($0.7357$, media en \textit{holdout} $0.7309$) con casi la mitad de dispersión entre arquitecturas ($\sigma_{\mathrm{CV}} = 0.0850$ frente a $0.1491$ de \texttt{MinMax}). Por consiguiente, \texttt{quantile\_uniform\_0\_pi} queda fijado sin fuga de datos como escalador estándar para las fases cuánticas posteriores.
+
+\input{tables/tab_exp03_angular_ablation}
+
+\subsection{Evaluación de \textit{Ansätze} Fijos y Paradoja de la Expresividad}
+\label{subsec:exp03_ansatz_benchmark}
+
+La Tabla~\ref{tab:exp03_ansatz_benchmark} y la Figura~\ref{fig:exp03_benchmark} presentan el barrido completo de las $36$ configuraciones cuánticas fijas ($6$ familias $\times$ $3$ repeticiones $\times$ $2$ núcleos) entrenadas con $N_{\mathrm{train}} = 1\,000$ eventos balanceados sobre cinco semillas independientes y evaluadas en los $10\,000$ eventos sellados de \texttt{holdout\_10k}. Como verificación de consistencia circuital, \texttt{EfficientSU2(linear)} y \texttt{TwoLocal(ry, rz; cx; linear)} generan circuitos matemáticamente idénticos en Qiskit y arrojan métricas coincidentes hasta precisión de máquina en todas las profundidades.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{fig02_ansatz_benchmark_fqk_vs_pqk.pdf}
+    \caption{Desempeño comparativo (ROC-AUC y exactitud en \texttt{holdout\_10k}, $N_{\mathrm{train}} = 1\,000$, 5 semillas) de las familias de \textit{ansätze} fijos para $r \in \{1, 2, 3\}$ bajo FQK y PQK frente a la banda de referencia del SVM RBF clásico.}
+    \label{fig:exp03_benchmark}
+\end{figure}
+
+Los resultados confirman de manera contundente la \textit{paradoja de la expresividad} sobre la cinemática de SUSY:
+\begin{enumerate}
+    \item \textbf{Dominio de circuitos superficiales:} el mejor clasificador cuántico fijo absoluto es \texttt{ZFeatureMap}-PQK con $r = 1$ ($d_{\mathrm{tr}} = 3$, $n_{\mathrm{CX}} = 0$), que obtiene $\text{ROC-AUC} = 0.8081 \pm 0.0062$, exactitud de $74.22 \pm 0.56\%$ y puntaje de Brier de $0.1780$. Es decir, un mapa puramente separable sin entrelazamiento supera a todas las topologías entrelazadas prediseñadas bajo PQK. En FQK, el mejor rendimiento corresponde a \texttt{EfficientSU2(linear)} con $r = 1$ ($d_{\mathrm{tr}} = 11$, $n_{\mathrm{CX}} = 7$), alcanzando $\text{ROC-AUC} = 0.8045 \pm 0.0010$ y exactitud de $72.70 \pm 0.18\%$.
+    \item \textbf{Degradación sistemática al incrementar profundidad y entrelazamiento:} aumentar las repeticiones de $r = 1$ a $r = 3$ degrada el ROC-AUC en absolutamente todas las familias. El colapso más severo ocurre en \texttt{ZZ-Full}-FQK, cuyo ROC-AUC cae $-0.1899$ puntos ($0.7538 \rightarrow 0.5639$, exactitud $55.80\%$) al crecer $n_{\mathrm{CX}}$ de $56$ a $168$ ($d_{\mathrm{tr}} = 96$); de forma análoga, \texttt{ZZ-Linear}-FQK desciende $-0.0921$ ($0.6738 \rightarrow 0.5817$) y \texttt{EfficientSU2}-PQK pierde $-0.0667$ ($0.7583 \rightarrow 0.6917$). A lo largo de las 18 configuraciones de cada núcleo, el ROC-AUC en \textit{holdout} presenta una correlación de Spearman fuertemente negativa con la profundidad transpilada ($\rho = -0.7613, p = 2.4\times 10^{-4}$ en FQK; $\rho = -0.9208, p = 6.1\times 10^{-8}$ en PQK) y con $n_{\mathrm{CX}}$ ($\rho = -0.6677, p = 2.5\times 10^{-3}$ en FQK; $\rho = -0.9014, p = 3.3\times 10^{-7}$ en PQK).
+    \item \textbf{Frontera estática de Pareto:} como ilustra la Figura~\ref{fig:exp03_complexity}, en el plano $(\text{ROC-AUC}, d_{\mathrm{tr}})$ la frontera no dominada de los circuitos fijos colapsa en apenas dos puntos de mínima profundidad: \texttt{ZFeatureMap}($r=1, d_{\mathrm{tr}}=3$) y \texttt{EfficientSU2}($r=1, d_{\mathrm{tr}}=11$). Ningún \textit{ansatz} fijo logra cerrar la brecha frente al control clásico SVM RBF en las mismas particiones ($\text{ROC-AUC} = 0.8423 \pm 0.0034$, exactitud $76.92 \pm 0.25\%$).
+\end{enumerate}
+
+\input{tables/tab_exp03_ansatz_benchmark}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{fig04_performance_vs_circuit_complexity.pdf}
+    \caption{Relación entre capacidad discriminativa (ROC-AUC en \texttt{holdout\_10k}) y complejidad estructural ($d_{\mathrm{tr}}$ y $n_{\mathrm{CX}}$) para las 36 configuraciones de circuito fijo, resaltando la frontera estática no dominada que sirve de referencia directa para el Experimento~4.}
+    \label{fig:exp03_complexity}
+\end{figure}
+
+\subsection{Evidencia Geométrica de Concentración del Kernel}
+\label{subsec:exp03_kernel_geometry}
+
+La Tabla~\ref{tab:exp03_kernel_geometry} y la Figura~\ref{fig:exp03_concentration} explican el mecanismo físico detrás de la degradación observada. Bajo FQK, al aumentar la expresividad del circuito los estados $|\psi(\mathbf{x}_i)\rangle$ se vuelven casi mutuamente ortogonales en $\mathbb{C}^{256}$: la varianza fuera de diagonal colapsa hasta $\mathrm{Var}(K_{i\neq j}) = 1.85\times 10^{-5}$ en \texttt{ZZ-Full}($r=3$), donde la brecha intraclase--interclase desaparece ($\Delta K = 2.8\times 10^{-5}$) y el rango efectivo espectral alcanza $r_{\mathrm{eff}} = 397.6$ sobre un máximo de $400$ (energía $E_5 = 1.86\%$, casi indistinguible de la matriz identidad). En promedio sobre las 18 configuraciones FQK, $r_{\mathrm{eff}} = 362.1$ y el SVM se ve forzado a memorizar prácticamente la totalidad del conjunto de entrenamiento (fracción de vectores de soporte entre $94.5\%$ y $100.0\%$ en la Tabla~\ref{tab:exp03_ansatz_benchmark}).
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{fig03_kernel_concentration_diagnostics.pdf}
+    \caption{Diagnóstico de concentración del kernel ($N_{\mathrm{diag}} = 400$ eventos ordenados por clase): matrices de Gram representativas, decaimiento de la varianza fuera de diagonal $\mathrm{Var}(K_{i\neq j})$ en función de $n_{\mathrm{CX}}$, y contraste de rango efectivo y $\mathrm{cKTA}$ entre FQK y PQK.}
+    \label{fig:exp03_concentration}
+\end{figure}
+
+La proyección a 1-RDM del PQK revierte drásticamente esta patología espectral: reduce el rango efectivo medio en un factor $47.6\times$ (de $362.1$ a $7.61$, acorde con la dimensionalidad física intrínseca de las ocho observables de SUSY), eleva en promedio un orden de magnitud la varianza fuera de diagonal ($7.27\times 10^{-3}$ frente a $7.40\times 10^{-4}$ en FQK) e incrementa en un $+31.7\%$ el alineamiento centrado con las etiquetas ($\overline{\mathrm{cKTA}} = 0.0785$ frente a $0.0596$). Más aún, el alineamiento $\mathrm{cKTA}$ predice con alta fidelidad la generalización final en \texttt{holdout\_10k} ($\rho = +0.8944, p = 5.6\times 10^{-7}$ en FQK; $\rho = +0.6749, p = 2.1\times 10^{-3}$ en PQK). No obstante, cuando el entrelazamiento rígido es excesivo (\texttt{ZZ-Full}), incluso las 1-RDM se aproximan a estados localmente maximamente mezclados ($\rho_k \to I/2$), haciendo caer $\mathrm{Var}(K_{i\neq j})$ a $3.53\times 10^{-5}$ y colapsando el rendimiento del PQK.
+
+\input{tables/tab_exp03_kernel_geometry}
+
+\subsection{Curvas de Aprendizaje, Balanceo Muestral y Rigor Estadístico}
+\label{subsec:exp03_learning_curves}
+
+Para evaluar si el incremento del tamaño muestral cierra la brecha frente al clasificador clásico en el régimen cuántico comparable ($N_{\mathrm{train}} \in \{100, 200, 400, 800, 1\,000, 2\,000\}$), la Tabla~\ref{tab:exp03_learning_curve} y la Figura~\ref{fig:exp03_learning} comparan los mejores circuitos FQK y PQK, las referencias canónicas \texttt{ZZ-Linear}($r=1$) y el control SVM RBF evaluados sobre \texttt{holdout\_10k}.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{fig05_quantum_learning_curves.pdf}
+    \caption{Curvas de aprendizaje sobre \texttt{holdout\_10k} ($N_{\mathrm{train}} = 100\text{--}2\,000$, 5 semillas): evolución de ROC-AUC, exactitud, fracción de vectores de soporte y tiempo total de ejecución para el mejor PQK, el mejor FQK, las líneas base \texttt{ZZ-Linear}($r=1$) y el SVM RBF clásico.}
+    \label{fig:exp03_learning}
+\end{figure}
+
+Entre $N = 100$ y $N = 2\,000$, el mejor PQK (\texttt{ZFeatureMap}, $r=1$) muestra la mayor tasa de recuperación ($+0.0845$ en ROC-AUC y $+11.40\text{ pp}$ en exactitud), alcanzando $\text{ROC-AUC} = 0.8221 \pm 0.0022$, exactitud de $75.75 \pm 0.19\%$ y puntaje de Brier de $0.1695$, mientras su fracción de vectores de soporte desciende de forma saludable del $100.0\%$ al $56.3\%$ (próxima al $51.7\%$ del SVM RBF clásico). Al agregar las predicciones de las cinco semillas en $N = 2\,000$ sobre \texttt{holdout\_10k} (intervalos \textit{bootstrap} al $95\%$, $B=1\,000$), los puntajes ensamblados alcanzan $\text{ROC-AUC} = 0.8318\;[0.8240, 0.8402]$ y exactitud $76.36\%\;[75.52, 77.24]$ para el mejor PQK, frente a $0.8117\;[0.8034, 0.8203]$ ($73.75\%$) para el mejor FQK y $0.8501\;[0.8427, 0.8575]$ ($77.42\%$) para el SVM RBF clásico. Las pruebas pareadas exactas de McNemar sobre las $50\,000$ predicciones agregadas confirman diferencias altamente significativas: el mejor PQK supera al mejor FQK en $+2.14\text{ pp}$ ($p = 1.66\times 10^{-36}$), pero ambos permanecen significativamente por debajo del SVM RBF clásico ($-1.38\text{ pp}$, $p = 1.41\times 10^{-19}$ para PQK; $-3.52\text{ pp}$, $p = 8.95\times 10^{-106}$ para FQK). Los mapas canónicos \texttt{ZZ-Linear} quedan rezagados por más de $15\text{ pp}$ en exactitud en todo el rango.
+
+\input{tables/tab_exp03_learning_curve}
+
+Un hallazgo metodológico adicional emerge en la ablación de balanceo muestral a $N_{\mathrm{train}} = 1\,000$ (Tabla~\ref{tab:exp03_learning_curve}). Al entrenar sobre la distribución estratificada natural ($54.24\%$ fondo / $45.76\%$ señal) en lugar del reservorio balanceado $50/50$, el mejor FQK experimenta un colapso severo de umbral: aunque su ROC-AUC apenas varía ($0.8045 \rightarrow 0.7983$), su exactitud se desploma de $72.70\%$ a $56.61\%$ (exactitud balanceada $52.65\%$, cercana al clasificador mayoritario trivial). En cambio, el mejor PQK ($74.22\% \rightarrow 72.44\%$, exactitud balanceada $71.41\%$) y el SVM RBF clásico ($76.92\% \rightarrow 76.48\%$) permanecen estables. Este fenómeno refleja cómo la pérdida de contraste fuera de diagonal en FQK vuelve al sesgo del hiperplano extremadamente sensible incluso a un desbalance leve de clases, validando empíricamente el entrenamiento sobre particiones balanceadas y la optimización directa de ROC-AUC en la fase evolutiva. Finalmente, en ejecución secuencial limpia ($N_{\mathrm{train}} = 2\,000 \rightarrow N_{\mathrm{test}} = 10\,000$), el motor vectorizado $\mathcal{O}(N)$ completa el ciclo en $1.17\text{ s}$ para el mejor PQK y $2.79\text{ s}$ para el mejor FQK frente a $0.67\text{ s}$ del SVM RBF clásico.
+
+En conjunto, el Experimento~3 demuestra que los \textit{ansätze} fijos imponen un techo estructural claro sobre SUSY: el entrelazamiento rígido degrada la geometría del núcleo, mientras que el circuito separable óptimo carece de interacciones entre qubits para capturar correlaciones cinemáticas multivariadas (como $\Delta\phi$ acoplado a $p_T$ y $E_T^{\mathrm{miss}}$). Esto fundamenta directamente la búsqueda evolutiva multiobjetivo de arquitecturas adaptadas a la física del problema.
+
+\subsection{Optimización Evolutiva Multiobjetivo (GA-QSVM)}
+\label{subsec:exp04_ga_pareto}
+
+\textit{[Pendiente de resultados de la corrida oficial del Experimento 4: comparación de \texttt{opt\_mode=0} frente a NSGA-II 2D y 3D, hipervolumen, búsqueda aleatoria emparejada y ganancia sobre la frontera estática de la Figura~\ref{fig:exp03_complexity}.]}

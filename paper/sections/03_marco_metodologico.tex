@@ -4,4 +4,42 @@
 \section{Marco Metodológico}
 \label{sec:metodologia}
 
-\textit{[Sección modular en construcción. Se completará a medida que se ejecuten las fases experimentales: (3.1) Formulación y protocolo de optimización de SVM clásico; (3.2) Núcleos cuánticos FQK y PQK con ansätze fijos; (3.3) Algoritmo Genético Multiobjetivo GA-QSVM con ordenamiento por dominancia de Pareto; (3.4) Modelos físicos de ruido NISQ (despolarización, relajación térmica $T_1/T_2$ y errores coherentes de rotación).]}
+\subsection{Formulación y Optimización de la Línea Base Clásica}
+\label{subsec:metodologia_clasica}
+
+\textit{[Subapartado reservado para consolidar el protocolo exacto del Experimento 2: SVM clásico con kernels lineal, polinomial, RBF y sigmoidal, calibración sigmoide y curvas de aprendizaje clásicas hasta $N = 50\,000$.]}
+
+\subsection{Máquinas de Soporte Vectorial Cuántico con Circuitos Fijos (FQK y PQK)}
+\label{subsec:metodologia_qsvm}
+
+Para evaluar la capacidad intrínseca de los núcleos cuánticos sin diseño evolutivo, se mapean directamente las ocho observables cinemáticas crudas $\mathbf{x} \in \mathbb{R}^{8}$ a un registro de $n = 8$ qubits mediante un circuito parametrizado unitario $U(\mathbf{x})$ que prepara el estado $|\psi(\mathbf{x})\rangle = U(\mathbf{x})|0\rangle^{\otimes 8}$~\cite{havlicek2019}. A partir de dicho estado se formulan dos familias de núcleos cuánticos acopladas a una Máquina de Soporte Vectorial clásica~\cite{cortes1995}:
+
+\begin{enumerate}
+    \item \textbf{Núcleo Cuántico de Fidelidad (FQK):} evalúa el solapamiento global en el espacio de Hilbert completo de dimensión $2^8 = 256$:
+    \begin{equation}
+        K^{\mathrm{FQK}}(\mathbf{x}_i, \mathbf{x}_j) = \left|\langle \psi(\mathbf{x}_i) | \psi(\mathbf{x}_j) \rangle\right|^2.
+        \label{eq:fqk}
+    \end{equation}
+    \item \textbf{Núcleo Cuántico Proyectado (PQK):} siguiendo a Huang \textit{et al.}~\cite{huang2021}, mitiga la concentración exponencial proyectando el estado global sobre las matrices de densidad reducidas de un qubit (1-RDM), $\rho_k(\mathbf{x}) = \mathrm{Tr}_{j \neq k}\!\left[|\psi(\mathbf{x})\rangle\langle\psi(\mathbf{x})|\right]$ para $k \in \{1,\dots,8\}$. Expresando cada $\rho_k(\mathbf{x})$ mediante su vector de Bloch $\mathbf{r}_k(\mathbf{x}) = (\langle X_k\rangle, \langle Y_k\rangle, \langle Z_k\rangle) \in \mathbb{R}^3$, el núcleo gaussiano proyectado queda definido sobre la representación real concatenada $\mathbf{R}(\mathbf{x}) \in \mathbb{R}^{24}$ como:
+    \begin{equation}
+        K^{\mathrm{PQK}}(\mathbf{x}_i, \mathbf{x}_j) = \exp\!\left(-\gamma \sum_{k=1}^{8} \left\|\mathbf{r}_k(\mathbf{x}_i) - \mathbf{r}_k(\mathbf{x}_j)\right\|_2^2\right),
+        \label{eq:pqk}
+    \end{equation}
+    donde $\gamma > 0$ controla el ancho de banda en el espacio proyectado de observables locales.
+\end{enumerate}
+
+En simulación exacta sin ruido sobre $n = 8$ qubits, cada estado ocupa únicamente $256$ amplitudes complejas. En lugar de ejecutar el esquema cuadrático $\mathcal{O}(N^2)$ de circuitos pareados (\textit{compute--uncompute}), se implementó un motor vectorizado exacto de complejidad $\mathcal{O}(N)$ que simula $|\psi(\mathbf{x}_i)\rangle$ una sola vez por evento y construye tanto $K^{\mathrm{FQK}}$ mediante producto matricial directo como las $24$ expectativas de Pauli de $K^{\mathrm{PQK}}$. La equivalencia numérica del motor fue certificada mediante pruebas automatizadas a precisión de máquina ($\mathrm{atol} \le 10^{-9}$) frente a \texttt{qiskit.quantum\_info.Statevector}, \texttt{FidelityQuantumKernel} de Qiskit Machine Learning y \texttt{ProjectedQuantumKernel} de \texttt{sQUlearn}.
+
+El estudio de línea base cuántica (Experimento~3) evalúa sistemáticamente las familias de \textit{ansätze} canónicas \texttt{ZFeatureMap}, \texttt{ZZFeatureMap} (entrelazamiento \texttt{linear} y \texttt{full}), \texttt{PauliFeatureMap} (generadores $\{Z, Y, ZZ\}$, \texttt{linear}), \texttt{EfficientSU2} (\texttt{linear}) y \texttt{TwoLocal} (rotaciones $R_y, R_z$ con entrelazadores $\mathrm{CX}$ lineales), con vinculación cíclica de parámetros $\theta_m \mapsto x_{m \bmod 8}$ y profundidades $r \in \{1, 2, 3\}$ repeticiones, conformando $36$ configuraciones cuánticas. Todos los escaladores angulares se ajustan estrictamente dentro del conjunto de entrenamiento (cero fuga de datos), los hiperparámetros clásicos ($C \in \{0.1, 1, 10, 100\}$ y $\gamma \in \{\mathrm{scale}, 0.01, 0.05, 0.1, 0.25, 0.5, 1.0\}$) se optimizan por validación cruzada estratificada de cinco particiones maximizando ROC-AUC, y las probabilidades calibradas para el puntaje de Brier se estiman mediante calibración sigmoide interna de cinco particiones sobre los datos de entrenamiento antes de evaluar en el conjunto sellado \texttt{holdout\_10k}.
+
+Para diagnosticar cuantitativamente el fenómeno de concentración del kernel sobre una muestra balanceada ordenada por clase ($N_{\mathrm{diag}} = 400$), se computan la varianza fuera de diagonal $\mathrm{Var}(K_{i\neq j})$, la brecha de separación intraclase--interclase $\Delta K = \overline{K}_{\mathrm{intra}} - \overline{K}_{\mathrm{inter}}$, el rango efectivo espectral $r_{\mathrm{eff}} = \exp\!\left(-\sum_m \tilde{\lambda}_m \ln \tilde{\lambda}_m\right)$ con $\tilde{\lambda}_m = \lambda_m / \sum_l \lambda_l$ ($\lambda_m > 0$), la energía de los cinco mayores valores propios ($E_5$) y el alineamiento centrado kernel--etiqueta ($\mathrm{cKTA}$). La complejidad estructural se mide mediante la profundidad transpilada $d_{\mathrm{tr}}$ y el conteo de compuertas entrelazantes $n_{\mathrm{CX}}$ sobre el conjunto de base $\{R_x, R_y, R_z, \mathrm{CX}\}$. Las comparaciones pareadas finales en \texttt{holdout\_10k} se respaldan con intervalos de confianza \textit{bootstrap} al $95\%$ ($B = 1\,000$) y pruebas exactas de McNemar.
+
+\subsection{Optimización Evolutiva Multiobjetivo (GA-QSVM)}
+\label{subsec:metodologia_ga}
+
+\textit{[Subapartado reservado para el Experimento 4: operadores evolutivos de QOOP y ablación monoobjetivo frente a ordenamiento NSGA-II 2D y 3D en Frente de Pareto.]}
+
+\subsection{Modelos Físicos de Ruido NISQ}
+\label{subsec:metodologia_nisq}
+
+\textit{[Subapartado reservado para el Experimento 5: formulación CPTP exacta de matriz de densidad para despolarización de dos qubits, relajación térmica $T_1/T_2$ y errores coherentes de rotación.]}
