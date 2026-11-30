@@ -437,6 +437,8 @@ def test_end_to_end_dry_run_outputs_wandb_and_zero_absolute_paths(tmp_path: Path
     out_dir = tmp_path / "exp04_dry_run"
 
     logged_runs: list[dict] = []
+    logged_payloads: list[dict] = []
+    logged_summaries: list[dict] = []
     logged_artifacts: list[dict] = []
 
     class _FakeArtifact:
@@ -455,6 +457,7 @@ def test_end_to_end_dry_run_outputs_wandb_and_zero_absolute_paths(tmp_path: Path
     class _FakeRun:
         def __init__(self, **kwargs):
             self.kwargs = kwargs
+            self.summary: dict = {}
 
         def log_artifact(self, art):
             logged_artifacts.append({"name": art.name, "type": art.type, "entries": art.entries})
@@ -473,11 +476,13 @@ def test_end_to_end_dry_run_outputs_wandb_and_zero_absolute_paths(tmp_path: Path
         @staticmethod
         def init(**kwargs):
             logged_runs.append(kwargs)
-            return _FakeRun(**kwargs)
+            run_obj = _FakeRun(**kwargs)
+            logged_summaries.append(run_obj.summary)
+            return run_obj
 
         @staticmethod
         def log(payload):
-            pass
+            logged_payloads.append(dict(payload))
 
         @staticmethod
         def finish():
@@ -500,7 +505,7 @@ def test_end_to_end_dry_run_outputs_wandb_and_zero_absolute_paths(tmp_path: Path
     assert summary["ga_config"]["early_stopping_enabled"] is False
     assert summary["dataset_integrity"]["all_checksums_verified"] is True
 
-    # Verify all 5 W&B runs (4 subgroups + 1 summary) and artifact name
+    # Verify all 5 W&B runs (4 subgroups + 1 summary), timing summaries, and artifact name
     job_types = [r["job_type"] for r in logged_runs]
     assert job_types == [
         "evolution-single-vs-pareto",
@@ -509,6 +514,13 @@ def test_end_to_end_dry_run_outputs_wandb_and_zero_absolute_paths(tmp_path: Path
         "evolved-circuit-anatomy-and-geometry",
         "experiment-summary",
     ]
+    for idx in (0, 1, 4):
+        assert "evolution_time_s" in logged_summaries[idx]
+        assert "mean_generation_time_s" in logged_summaries[idx]
+        assert math.isfinite(float(logged_summaries[idx]["evolution_time_s"]))
+        assert float(logged_summaries[idx]["evolution_time_s"]) >= 0.0
+        assert math.isfinite(float(logged_summaries[idx]["mean_generation_time_s"]))
+        assert float(logged_summaries[idx]["mean_generation_time_s"]) >= 0.0
     assert len(logged_artifacts) == 1
     assert logged_artifacts[0]["name"] == "exp04-ga-qsvm-results"
     assert logged_artifacts[0]["type"] == "experiment-results"
@@ -526,6 +538,7 @@ def test_end_to_end_dry_run_outputs_wandb_and_zero_absolute_paths(tmp_path: Path
         "table05_evolved_learning_curves.csv",
         "table05_evolved_learning_curves.tex",
         "evolution_generation_history.csv",
+        "evolution_runs_per_seed.csv",
         "holdout_benchmark_per_seed.csv",
         "evolved_learning_curves_per_seed.csv",
         "statistical_tests_mcnemar_and_bootstrap.csv",
@@ -534,6 +547,81 @@ def test_end_to_end_dry_run_outputs_wandb_and_zero_absolute_paths(tmp_path: Path
         fpath = out_dir / "tables" / fname
         assert fpath.is_file() and fpath.stat().st_size > 0, f"Missing table: {fname}"
         _assert_no_absolute_paths(fpath.read_text(encoding="utf-8"), context=fname)
+
+    # Verify Axis 1 (Offline Architecture Search) timing columns in table01 & per-run evolution CSVs
+    t01_df = pd.read_csv(out_dir / "tables" / "table01_evolution_mode_ablation.csv")
+    assert set(t01_df["mode_name"]) == {"single_obj", "pareto_2d", "pareto_3d", "random_search"}
+    for col in (
+        "evolution_time_s_mean",
+        "evolution_time_s_std",
+        "mean_generation_time_s_mean",
+        "mean_generation_time_s_std",
+        "n_unique_evaluated_mean",
+        "cache_hit_rate_mean",
+    ):
+        assert col in t01_df.columns, f"Missing {col} in table01_evolution_mode_ablation.csv"
+        vals = t01_df[col].to_numpy(dtype=np.float64)
+        assert np.all(np.isfinite(vals)) and np.all(vals >= 0.0)
+    t01_tex = (out_dir / "tables" / "table01_evolution_mode_ablation.tex").read_text(
+        encoding="utf-8"
+    )
+    assert "Evolution Time S Mean" in t01_tex
+    assert "Mean Generation Time S Mean" in t01_tex
+
+    evo_runs_df = pd.read_csv(out_dir / "tables" / "evolution_runs_per_seed.csv")
+    for col in ("evolution_time_s", "mean_generation_time_s", "n_unique_evaluated", "cache_hit_rate"):
+        assert col in evo_runs_df.columns
+        vals = evo_runs_df[col].to_numpy(dtype=np.float64)
+        assert np.all(np.isfinite(vals)) and np.all(vals >= 0.0)
+
+    # Verify Axis 2 (Online Training & Inference) timing columns in table03 & table05 (+ per-seed)
+    t03_df = pd.read_csv(out_dir / "tables" / "table03_holdout_benchmark_comparison.csv")
+    t03_per_seed = pd.read_csv(out_dir / "tables" / "holdout_benchmark_per_seed.csv")
+    online_timing_bases = (
+        "statevector_time_s",
+        "kernel_time_s",
+        "fit_time_s",
+        "predict_time_s",
+        "total_online_time_s",
+    )
+    for base in online_timing_bases:
+        assert base in t03_per_seed.columns
+        raw_vals = t03_per_seed[base].to_numpy(dtype=np.float64)
+        assert np.all(np.isfinite(raw_vals)) and np.all(raw_vals >= 0.0)
+        for suffix in ("_mean", "_std"):
+            col = f"{base}{suffix}"
+            assert col in t03_df.columns, f"Missing {col} in table03"
+            vals = t03_df[col].to_numpy(dtype=np.float64)
+            assert np.all(np.isfinite(vals)) and np.all(vals >= 0.0)
+    rbf_t03 = t03_df[t03_df["model_id"] == "classical_rbf"].iloc[0]
+    assert float(rbf_t03["statevector_time_s_mean"]) == 0.0
+    assert float(rbf_t03["kernel_time_s_mean"]) == 0.0
+    np.testing.assert_allclose(
+        t03_per_seed["total_online_time_s"].to_numpy(dtype=np.float64),
+        (
+            t03_per_seed["statevector_time_s"]
+            + t03_per_seed["kernel_time_s"]
+            + t03_per_seed["fit_time_s"]
+            + t03_per_seed["predict_time_s"]
+        ).to_numpy(dtype=np.float64),
+        atol=1e-12,
+    )
+
+    t05_df = pd.read_csv(out_dir / "tables" / "table05_evolved_learning_curves.csv")
+    t05_per_seed = pd.read_csv(out_dir / "tables" / "evolved_learning_curves_per_seed.csv")
+    for base in online_timing_bases:
+        assert base in t05_per_seed.columns
+        raw_vals = t05_per_seed[base].to_numpy(dtype=np.float64)
+        assert np.all(np.isfinite(raw_vals)) and np.all(raw_vals >= 0.0)
+        for suffix in ("_mean", "_std"):
+            col = f"{base}{suffix}"
+            assert col in t05_df.columns, f"Missing {col} in table05"
+            vals = t05_df[col].to_numpy(dtype=np.float64)
+            assert np.all(np.isfinite(vals)) and np.all(vals >= 0.0)
+    t05_tex = (out_dir / "tables" / "table05_evolved_learning_curves.tex").read_text(
+        encoding="utf-8"
+    )
+    assert "Total Online Time S Mean" in t05_tex
 
     # Verify all 5 publication figures (PDF + PNG)
     for stem in (
@@ -570,3 +658,47 @@ def test_end_to_end_dry_run_outputs_wandb_and_zero_absolute_paths(tmp_path: Path
     assert summary_path.is_file()
     summary_text = summary_path.read_text(encoding="utf-8")
     _assert_no_absolute_paths(summary_text, context="exp04_summary.json")
+
+    # Verify structured timings block in exp04_summary.json
+    summary_loaded = json.loads(summary_text)
+    assert "timings" in summary_loaded
+    timings = summary_loaded["timings"]
+    assert timings["hardware"]["n_jobs_effective"] == 1
+    assert timings["hardware"]["detected_cpus"] >= 1
+    assert "requested_n_jobs" in timings["hardware"]
+    assert math.isfinite(timings["total_pipeline_wall_time_s"])
+    assert timings["total_pipeline_wall_time_s"] >= 0.0
+
+    offline = timings["offline_search"]
+    for key in (
+        "ga_subgroup_wall_time_s",
+        "random_subgroup_wall_time_s",
+        "total_offline_wall_time_s",
+        "total_offline_cpu_equiv_time_s",
+        "total_offline_cpu_equiv_ceiling_s",
+    ):
+        assert math.isfinite(offline[key]) and offline[key] >= 0.0
+    for kernel in ("fqk", "pqk"):
+        for mode_name in ("single_obj", "pareto_2d", "pareto_3d", "random_search"):
+            entry = offline["by_kernel_mode"][kernel][mode_name]
+            for k in (
+                "evolution_time_s_mean",
+                "evolution_time_s_std",
+                "mean_generation_time_s_mean",
+                "mean_generation_time_s_std",
+            ):
+                assert math.isfinite(entry[k]) and entry[k] >= 0.0
+
+    online = timings["online_evaluation"]
+    assert math.isfinite(online["holdout_subgroup_wall_time_s"])
+    assert online["holdout_subgroup_wall_time_s"] >= 0.0
+    assert math.isfinite(online["anatomy_and_learning_curve_wall_time_s"])
+    assert online["anatomy_and_learning_curve_wall_time_s"] >= 0.0
+    assert "classical_rbf" in online["representative_models"]
+    assert online["representative_models"]["classical_rbf"]["statevector_time_s_mean"] == 0.0
+    assert online["representative_models"]["classical_rbf"]["kernel_time_s_mean"] == 0.0
+    for kernel in ("fqk", "pqk"):
+        for role in REPRESENTATIVE_ROLES:
+            mid = f"ga_{kernel}_{role}"
+            m_t = online["representative_models"][mid]
+            assert math.isfinite(m_t["total_online_time_s"]) and m_t["total_online_time_s"] >= 0.0
