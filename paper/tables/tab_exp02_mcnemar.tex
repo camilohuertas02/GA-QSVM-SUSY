@@ -1,0 +1,21 @@
+\begin{table}[htbp]
+\centering
+\caption{Exact paired McNemar tests on sealed SUSY holdout (10k): 8 vs. 18 features and RBF vs. alternative kernels.}
+\label{tab:exp02_mcnemar_tests}
+\begin{tabular}{lllrrrrrrrrrrr}
+\toprule
+comparison\_group & model\_a & model\_b & acc\_a & acc\_b & acc\_diff\_b\_minus\_a & n11\_both\_correct & n10\_a\_only & n01\_b\_only & n00\_both\_wrong & discordant & chi2\_cc & p\_value\_exact & significant\_0\_05 \\
+\midrule
+feature\_set\_8\_vs\_18 & rbf\_low\_level\_8 & rbf\_all\_18 & 0.7847 & 0.7948 & 0.0101 & 7,610 & 237 & 338 & 1,815 & 575 & 17.3913 & 2.91e-05 & True \\
+feature\_set\_8\_vs\_18 & poly\_low\_level\_8 & poly\_all\_18 & 0.7798 & 0.7761 & -0.0037 & 7,182 & 616 & 579 & 1,623 & 1,195 & 1.0845 & 0.2977 & False \\
+feature\_set\_8\_vs\_18 & sigmoid\_low\_level\_8 & sigmoid\_all\_18 & 0.7751 & 0.7936 & 0.0185 & 7,434 & 317 & 502 & 1,747 & 819 & 41.3382 & 1.07e-10 & True \\
+feature\_set\_8\_vs\_18 & linear\_low\_level\_8 & linear\_all\_18 & 0.7636 & 0.7849 & 0.0213 & 7,277 & 359 & 572 & 1,792 & 931 & 48.2750 & 2.99e-12 & True \\
+rbf\_vs\_other\_low\_level\_8 & poly\_low\_level\_8 & rbf\_low\_level\_8 & 0.7798 & 0.7847 & 0.0049 & 7,727 & 71 & 120 & 2,082 & 191 & 12.0628 & 0.0005 & True \\
+rbf\_vs\_other\_low\_level\_8 & sigmoid\_low\_level\_8 & rbf\_low\_level\_8 & 0.7751 & 0.7847 & 0.0096 & 7,470 & 281 & 377 & 1,872 & 658 & 13.7158 & 0.0002 & True \\
+rbf\_vs\_other\_low\_level\_8 & linear\_low\_level\_8 & rbf\_low\_level\_8 & 0.7636 & 0.7847 & 0.0211 & 7,261 & 375 & 586 & 1,778 & 961 & 45.8897 & 1.04e-11 & True \\
+rbf\_vs\_other\_all\_18 & poly\_all\_18 & rbf\_all\_18 & 0.7761 & 0.7948 & 0.0187 & 7,338 & 423 & 610 & 1,629 & 1,033 & 33.4908 & 6.53e-09 & True \\
+rbf\_vs\_other\_all\_18 & sigmoid\_all\_18 & rbf\_all\_18 & 0.7936 & 0.7948 & 0.0012 & 7,766 & 170 & 182 & 1,882 & 352 & 0.3438 & 0.5577 & False \\
+rbf\_vs\_other\_all\_18 & linear\_all\_18 & rbf\_all\_18 & 0.7849 & 0.7948 & 0.0099 & 7,621 & 228 & 327 & 1,824 & 555 & 17.3045 & 3.04e-05 & True \\
+\bottomrule
+\end{tabular}
+\end{table}

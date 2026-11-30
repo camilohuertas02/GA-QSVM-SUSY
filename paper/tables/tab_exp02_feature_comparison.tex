@@ -1,0 +1,19 @@
+\begin{table}[htbp]
+\centering
+\caption{Final classical SVM performance on sealed SUSY holdout (10k) with 95\% bootstrap CIs (8 raw vs. 18 complete features).}
+\label{tab:exp02_feature_set_comparison}
+\begin{tabular}{lrllrrrrrrrrrrrrrrrrrrrrrrr}
+\toprule
+feature\_set & num\_features & kernel & params & accuracy & accuracy\_ci\_low & accuracy\_ci\_high & balanced\_accuracy & balanced\_accuracy\_ci\_low & balanced\_accuracy\_ci\_high & roc\_auc & roc\_auc\_ci\_low & roc\_auc\_ci\_high & pr\_auc & pr\_auc\_ci\_low & pr\_auc\_ci\_high & f1 & f1\_ci\_low & f1\_ci\_high & precision & recall & brier\_score & n\_support\_vectors & support\_vector\_ratio & fit\_time\_s & predict\_time\_s & hit\_max\_iter \\
+\midrule
+low\_level\_8 & 8 & rbf & C=34.641, gamma=0.02197, cw=none & 0.7847 & 0.7765 & 0.7928 & 0.7747 & 0.7666 & 0.7827 & 0.8600 & 0.8527 & 0.8671 & 0.8644 & 0.8566 & 0.8719 & 0.7364 & 0.7259 & 0.7467 & 0.8372 & 0.6573 & 0.1480 & 24,234 & 0.4847 & 31.5161 & 3.9922 & False \\
+low\_level\_8 & 8 & poly & C=0.01, gamma=0.1, deg=4, coef0=1, cw=none & 0.7798 & 0.7717 & 0.7878 & 0.7688 & 0.7609 & 0.7768 & 0.8586 & 0.8512 & 0.8660 & 0.8616 & 0.8535 & 0.8693 & 0.7267 & 0.7157 & 0.7374 & 0.8411 & 0.6396 & 0.1496 & 24,676 & 0.4935 & 39.8979 & 2.0142 & True \\
+low\_level\_8 & 8 & sigmoid & C=100, gamma=0.001, coef0=-1, cw=balanced & 0.7751 & 0.7666 & 0.7837 & 0.7687 & 0.7601 & 0.7770 & 0.8498 & 0.8422 & 0.8571 & 0.8467 & 0.8372 & 0.8554 & 0.7382 & 0.7271 & 0.7487 & 0.7899 & 0.6927 & 0.1546 & 27,292 & 0.5458 & 41.0800 & 4.8070 & False \\
+low\_level\_8 & 8 & linear & C=0.1, cw=balanced & 0.7636 & 0.7552 & 0.7721 & 0.7555 & 0.7471 & 0.7640 & 0.8269 & 0.8184 & 0.8354 & 0.8231 & 0.8125 & 0.8329 & 0.7188 & 0.7079 & 0.7294 & 0.7888 & 0.6602 & 0.1648 & 44,568 & 0.8914 & 0.0400 & 0.0007 & False \\
+all\_18 & 18 & rbf & C=300, gamma=0.0005774, cw=none & 0.7948 & 0.7867 & 0.8025 & 0.7855 & 0.7780 & 0.7930 & 0.8713 & 0.8645 & 0.8782 & 0.8747 & 0.8671 & 0.8819 & 0.7510 & 0.7409 & 0.7609 & 0.8444 & 0.6761 & 0.1413 & 23,762 & 0.4752 & 28.3782 & 5.7757 & False \\
+all\_18 & 18 & poly & C=0.01, gamma=0.1, deg=4, coef0=1, cw=none & 0.7761 & 0.7681 & 0.7848 & 0.7690 & 0.7607 & 0.7777 & 0.8344 & 0.8264 & 0.8428 & 0.8443 & 0.8358 & 0.8526 & 0.7371 & 0.7266 & 0.7476 & 0.7966 & 0.6858 & 0.1508 & 34,932 & 0.6986 & 161.0585 & 2.7259 & True \\
+all\_18 & 18 & sigmoid & C=100, gamma=0.001, coef0=-1, cw=balanced & 0.7936 & 0.7863 & 0.8011 & 0.7873 & 0.7799 & 0.7948 & 0.8700 & 0.8630 & 0.8772 & 0.8731 & 0.8654 & 0.8804 & 0.7597 & 0.7499 & 0.7693 & 0.8131 & 0.7128 & 0.1421 & 24,852 & 0.4970 & 41.3702 & 4.6147 & False \\
+all\_18 & 18 & linear & C=0.1, cw=balanced & 0.7849 & 0.7775 & 0.7928 & 0.7767 & 0.7692 & 0.7846 & 0.8555 & 0.8480 & 0.8628 & 0.8576 & 0.8485 & 0.8658 & 0.7431 & 0.7335 & 0.7530 & 0.8193 & 0.6799 & 0.1499 & 42,439 & 0.8488 & 0.1480 & 0.0011 & False \\
+\bottomrule
+\end{tabular}
+\end{table}
