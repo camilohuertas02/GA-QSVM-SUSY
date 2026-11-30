@@ -67,7 +67,11 @@ REQUIRED_DATASET_FILES: tuple[str, ...] = (
 
 MANIFEST_FILENAME = "dataset_manifest.json"
 DEFAULT_FALLBACK_RAM_MB = 8192.0
-SAFE_MAX_ITER = 50_000
+MAX_ITER_SAFEGUARD_GRID = 150_000
+MAX_ITER_SAFEGUARD_FINAL = 500_000
+MAX_ITER_SAFEGUARD_GRID_DRY_RUN = 15_000
+MAX_ITER_SAFEGUARD_FINAL_DRY_RUN = 50_000
+SAFE_MAX_ITER = MAX_ITER_SAFEGUARD_GRID
 
 BG_COLOR = "#1f77b4"
 SIG_COLOR = "#d62728"
@@ -1048,87 +1052,77 @@ def _format_params_str(kernel: str, params: dict[str, Any]) -> str:
     return ", ".join(parts)
 
 
-def _run_subgroup2_kernel_grid_search(
-    X_tune: np.ndarray,
-    y_tune: np.ndarray,
-    *,
-    best_scaler: str,
-    cv_splits: int,
-    seed: int,
-    dry_run: bool,
-    n_jobs_effective: int,
-    cache_size_mb: int,
-) -> dict[str, Any]:
-    skf = StratifiedKFold(n_splits=cv_splits, shuffle=True, random_state=seed)
-    folds = list(skf.split(X_tune, y_tune))
-
+def build_kernel_grids(*, dry_run: bool = False) -> dict[str, Any]:
+    """Return canonical hyperparameter search grids for Subgroup 2 and 18D RBF tuning."""
     if dry_run:
-        linear_grid = [{"C": c, "class_weight": None} for c in (0.1, 1.0, 10.0)]
-        poly_grid = [
-            {"C": c, "degree": deg, "coef0": c0, "gamma": g, "class_weight": None}
-            for deg in (2, 3)
-            for c0 in (0.0, 1.0)
-            for c in (0.1, 1.0)
-            for g in ("scale",)
-        ]
-        rbf_coarse_grid = [
-            {"C": c, "gamma": g, "class_weight": None}
-            for c in (0.1, 1.0, 10.0)
-            for g in ("scale", 0.05, 0.5)
-        ]
-        sigmoid_grid = [
-            {"C": c, "gamma": g, "coef0": c0, "class_weight": None}
-            for c in (0.1, 1.0)
-            for g in ("scale", 0.01)
-            for c0 in (0.0, 1.0)
-        ]
-        refine_n = 3
-    else:
-        linear_grid = [{"C": c, "class_weight": None} for c in (1e-3, 1e-2, 1e-1, 1.0, 10.0, 100.0, 1000.0)]
-        poly_grid = [
+        return {
+            "linear": [{"C": c, "class_weight": None} for c in (0.1, 1.0, 10.0)],
+            "poly": [
+                {"C": c, "degree": deg, "coef0": c0, "gamma": g, "class_weight": None}
+                for deg in (2, 3)
+                for c0 in (0.0, 1.0)
+                for c in (0.001, 0.01, 0.1, 1.0)
+                for g in ("scale",)
+            ],
+            "rbf_coarse": [
+                {"C": c, "gamma": g, "class_weight": None}
+                for c in (0.1, 1.0, 10.0)
+                for g in ("scale", 0.05, 0.5)
+            ],
+            "sigmoid": [
+                {"C": c, "gamma": g, "coef0": c0, "class_weight": None}
+                for c in (0.1, 1.0)
+                for g in ("scale", 0.01)
+                for c0 in (0.0, 1.0)
+            ],
+            "refine_n": 3,
+        }
+
+    return {
+        "linear": [{"C": c, "class_weight": None} for c in (1e-3, 1e-2, 1e-1, 1.0, 10.0, 100.0, 1000.0)],
+        "poly": [
             {"C": c, "degree": deg, "coef0": c0, "gamma": g, "class_weight": None}
             for deg in (2, 3, 4)
             for c0 in (0.0, 1.0)
-            for c in (0.1, 1.0, 10.0, 100.0)
+            for c in (0.001, 0.01, 0.1, 1.0, 10.0)
             for g in ("scale", 0.01, 0.1)
-        ]
-        rbf_coarse_grid = [
+        ],
+        "rbf_coarse": [
             {"C": c, "gamma": g, "class_weight": None}
             for c in (0.1, 1.0, 10.0, 50.0, 100.0, 500.0, 1000.0)
             for g in ("scale", "auto", 1e-3, 1e-2, 0.05, 0.1, 0.5, 1.0)
-        ]
-        sigmoid_grid = [
+        ],
+        "sigmoid": [
             {"C": c, "gamma": g, "coef0": c0, "class_weight": None}
             for c in (0.1, 1.0, 10.0, 100.0)
             for g in ("scale", 1e-3, 1e-2, 0.1)
             for c0 in (-1.0, 0.0, 1.0)
-        ]
-        refine_n = 5
+        ],
+        "refine_n": 5,
+    }
 
-    linear_df = _evaluate_param_grid_cv(
-        scaler_key=best_scaler,
-        kernel="linear",
-        param_list=linear_grid,
-        X_tune=X_tune,
-        y_tune=y_tune,
-        folds=folds,
-        seed=seed,
-        n_jobs_effective=n_jobs_effective,
-        cache_size_mb=cache_size_mb,
-    )
-    poly_df = _evaluate_param_grid_cv(
-        scaler_key=best_scaler,
-        kernel="poly",
-        param_list=poly_grid,
-        X_tune=X_tune,
-        y_tune=y_tune,
-        folds=folds,
-        seed=seed,
-        n_jobs_effective=n_jobs_effective,
-        cache_size_mb=cache_size_mb,
-    )
+
+def _run_rbf_2d_grid_search(
+    X_tune: np.ndarray,
+    y_tune: np.ndarray,
+    *,
+    scaler_key: str,
+    folds: list[tuple[np.ndarray, np.ndarray]],
+    seed: int,
+    dry_run: bool,
+    n_jobs_effective: int,
+    cache_size_mb: int,
+    class_weight: str | None = None,
+    max_iter: int = MAX_ITER_SAFEGUARD_GRID,
+) -> dict[str, Any]:
+    """Run 2D (C, gamma) coarse grid + local logarithmic refinement for RBF SVM."""
+    configure_blas_threads(n_jobs_effective)
+    grids = build_kernel_grids(dry_run=dry_run)
+    rbf_coarse_grid = [{**cfg, "class_weight": class_weight} for cfg in grids["rbf_coarse"]]
+    refine_n = int(grids["refine_n"])
+
     rbf_coarse_df = _evaluate_param_grid_cv(
-        scaler_key=best_scaler,
+        scaler_key=scaler_key,
         kernel="rbf",
         param_list=rbf_coarse_grid,
         X_tune=X_tune,
@@ -1137,13 +1131,13 @@ def _run_subgroup2_kernel_grid_search(
         seed=seed,
         n_jobs_effective=n_jobs_effective,
         cache_size_mb=cache_size_mb,
+        max_iter=max_iter,
     )
 
-    # Resolve numeric center for RBF local logarithmic refinement
     best_coarse_row = rbf_coarse_df.sort_values("roc_auc_mean", ascending=False).iloc[0]
     c_center = float(best_coarse_row["C"])
     g_raw = best_coarse_row["gamma"]
-    scaler_for_gamma = build_scaler(best_scaler, seed=seed, n_quantiles=min(1000, len(X_tune)))
+    scaler_for_gamma = build_scaler(scaler_key, seed=seed, n_quantiles=min(1000, len(X_tune)))
     X_scaled_ref = scaler_for_gamma.fit_transform(X_tune)
     n_feat = X_scaled_ref.shape[1]
     x_var = float(np.var(X_scaled_ref))
@@ -1161,12 +1155,12 @@ def _run_subgroup2_kernel_grid_search(
     c_refined_vals = [float(c_center * f) for f in c_factors]
     g_refined_vals = [float(g_center * f) for f in g_factors]
     rbf_refined_grid = [
-        {"C": c, "gamma": g, "class_weight": None}
+        {"C": c, "gamma": g, "class_weight": class_weight}
         for c in c_refined_vals
         for g in g_refined_vals
     ]
     rbf_refined_df = _evaluate_param_grid_cv(
-        scaler_key=best_scaler,
+        scaler_key=scaler_key,
         kernel="rbf",
         param_list=rbf_refined_grid,
         X_tune=X_tune,
@@ -1175,6 +1169,7 @@ def _run_subgroup2_kernel_grid_search(
         seed=seed,
         n_jobs_effective=n_jobs_effective,
         cache_size_mb=cache_size_mb,
+        max_iter=max_iter,
     )
 
     best_ref_row = rbf_refined_df.sort_values("roc_auc_mean", ascending=False).iloc[0]
@@ -1182,7 +1177,97 @@ def _run_subgroup2_kernel_grid_search(
     g_opt_ref = float(best_ref_row["gamma"])
     c_is_interior = min(c_refined_vals) < c_opt_ref < max(c_refined_vals)
     g_is_interior = min(g_refined_vals) < g_opt_ref < max(g_refined_vals)
-    rbf_optimum_is_interior = bool(c_is_interior and g_is_interior)
+    optimum_is_interior = bool(c_is_interior and g_is_interior)
+
+    rbf_all_df = pd.concat(
+        [
+            rbf_coarse_df.assign(grid_stage="coarse"),
+            rbf_refined_df.assign(grid_stage="refined"),
+        ],
+        ignore_index=True,
+    )
+    best_overall_row = rbf_all_df.sort_values("roc_auc_mean", ascending=False).iloc[0]
+    best_params = _row_to_params(best_overall_row, "rbf")
+    max_iter_hits = {
+        "any_combo_hit_max_iter": bool(rbf_all_df["hit_max_iter"].any()),
+        "num_combos_hit_max_iter": int(rbf_all_df["hit_max_iter"].sum()),
+        "total_combos_evaluated": int(len(rbf_all_df)),
+    }
+
+    return {
+        "rbf_grid_coarse": rbf_coarse_df,
+        "rbf_grid_refined": rbf_refined_df,
+        "rbf_all_df": rbf_all_df,
+        "best_params": best_params,
+        "best_roc_auc": float(best_overall_row["roc_auc_mean"]),
+        "coarse_center": {"C": c_center, "gamma_raw": g_raw, "gamma_numeric": g_center},
+        "optimum_is_interior": optimum_is_interior,
+        "max_iter_hits": max_iter_hits,
+        "gamma_scale_numeric": gamma_scale_num,
+        "gamma_auto_numeric": gamma_auto_num,
+    }
+
+
+def _run_subgroup2_kernel_grid_search(
+    X_tune: np.ndarray,
+    y_tune: np.ndarray,
+    *,
+    best_scaler: str,
+    cv_splits: int,
+    seed: int,
+    dry_run: bool,
+    n_jobs_effective: int,
+    cache_size_mb: int,
+    max_iter_grid: int = MAX_ITER_SAFEGUARD_GRID,
+) -> dict[str, Any]:
+    skf = StratifiedKFold(n_splits=cv_splits, shuffle=True, random_state=seed)
+    folds = list(skf.split(X_tune, y_tune))
+
+    grids = build_kernel_grids(dry_run=dry_run)
+    linear_grid = grids["linear"]
+    poly_grid = grids["poly"]
+    sigmoid_grid = grids["sigmoid"]
+
+    linear_df = _evaluate_param_grid_cv(
+        scaler_key=best_scaler,
+        kernel="linear",
+        param_list=linear_grid,
+        X_tune=X_tune,
+        y_tune=y_tune,
+        folds=folds,
+        seed=seed,
+        n_jobs_effective=n_jobs_effective,
+        cache_size_mb=cache_size_mb,
+        max_iter=max_iter_grid,
+    )
+    poly_df = _evaluate_param_grid_cv(
+        scaler_key=best_scaler,
+        kernel="poly",
+        param_list=poly_grid,
+        X_tune=X_tune,
+        y_tune=y_tune,
+        folds=folds,
+        seed=seed,
+        n_jobs_effective=n_jobs_effective,
+        cache_size_mb=cache_size_mb,
+        max_iter=max_iter_grid,
+    )
+    rbf_2d = _run_rbf_2d_grid_search(
+        X_tune,
+        y_tune,
+        scaler_key=best_scaler,
+        folds=folds,
+        seed=seed,
+        dry_run=dry_run,
+        n_jobs_effective=n_jobs_effective,
+        cache_size_mb=cache_size_mb,
+        class_weight=None,
+        max_iter=max_iter_grid,
+    )
+    rbf_coarse_df = rbf_2d["rbf_grid_coarse"]
+    rbf_refined_df = rbf_2d["rbf_grid_refined"]
+    rbf_all_df = rbf_2d["rbf_all_df"]
+    rbf_optimum_is_interior = rbf_2d["optimum_is_interior"]
 
     sigmoid_df = _evaluate_param_grid_cv(
         scaler_key=best_scaler,
@@ -1194,15 +1279,7 @@ def _run_subgroup2_kernel_grid_search(
         seed=seed,
         n_jobs_effective=n_jobs_effective,
         cache_size_mb=cache_size_mb,
-    )
-
-    # Combine RBF coarse + refined for selection
-    rbf_all_df = pd.concat(
-        [
-            rbf_coarse_df.assign(grid_stage="coarse"),
-            rbf_refined_df.assign(grid_stage="refined"),
-        ],
-        ignore_index=True,
+        max_iter=max_iter_grid,
     )
 
     kernel_dfs = {
@@ -1241,6 +1318,7 @@ def _run_subgroup2_kernel_grid_search(
             seed=seed,
             n_jobs_effective=n_jobs_effective,
             cache_size_mb=cache_size_mb,
+            max_iter=max_iter_grid,
         )
         best_roc_bal_row = cw_bal_df.iloc[0]
 
@@ -1295,10 +1373,10 @@ def _run_subgroup2_kernel_grid_search(
         "best_params_by_kernel": best_params_by_kernel,
         "best_by_accuracy_by_kernel": best_by_accuracy_by_kernel,
         "max_iter_hits_by_kernel": max_iter_hits_by_kernel,
-        "rbf_coarse_center": {"C": c_center, "gamma_raw": g_raw, "gamma_numeric": g_center},
+        "rbf_coarse_center": rbf_2d["coarse_center"],
         "rbf_optimum_is_interior": rbf_optimum_is_interior,
-        "gamma_scale_numeric": gamma_scale_num,
-        "gamma_auto_numeric": gamma_auto_num,
+        "gamma_scale_numeric": rbf_2d["gamma_scale_numeric"],
+        "gamma_auto_numeric": rbf_2d["gamma_auto_numeric"],
     }
 
 
@@ -1311,12 +1389,17 @@ def _run_subgroup2_kernel_grid_search(
 def _run_subgroup3_feature_set_comparison(
     dev_df: pd.DataFrame,
     holdout_df: pd.DataFrame,
+    tune_df: pd.DataFrame,
     *,
     best_scaler: str,
     best_params_by_kernel: dict[str, dict[str, Any]],
+    cv_splits: int,
     seed: int,
     dry_run: bool,
+    n_jobs_effective: int,
     cache_size_mb: int,
+    max_iter_grid: int = MAX_ITER_SAFEGUARD_GRID,
+    max_iter_final: int = MAX_ITER_SAFEGUARD_FINAL,
 ) -> dict[str, Any]:
     feature_sets: dict[str, tuple[str, ...]] = {
         "low_level_8": SUSY_LOW_LEVEL_FEATURES,
@@ -1332,14 +1415,37 @@ def _run_subgroup3_feature_set_comparison(
     predictions_store: dict[tuple[str, str], dict[str, Any]] = {}
     rbf_scale_check_results: dict[str, Any] = {}
     effective_params_50k: dict[tuple[str, str], dict[str, Any]] = {}
+    rbf_18d: dict[str, Any] | None = None
 
     for feat_key, feat_cols in feature_sets.items():
         X_dev, y_dev = _extract_xy(dev_df, feat_cols)
         X_hold, y_hold = _extract_xy(holdout_df, feat_cols)
         n_quantiles = min(1000, max(10, len(X_dev)))
 
+        if feat_key == "all_18":
+            # Dedicated 2D (C, gamma) stratified CV tuning in 18D before 50k C scale check
+            X_tune_all18, y_tune_all18 = _extract_xy(tune_df, SUSY_ALL_FEATURES)
+            skf_18 = StratifiedKFold(n_splits=cv_splits, shuffle=True, random_state=seed)
+            folds_18 = list(skf_18.split(X_tune_all18, y_tune_all18))
+            rbf_18d = _run_rbf_2d_grid_search(
+                X_tune_all18,
+                y_tune_all18,
+                scaler_key=best_scaler,
+                folds=folds_18,
+                seed=seed,
+                dry_run=dry_run,
+                n_jobs_effective=n_jobs_effective,
+                cache_size_mb=cache_size_mb,
+                class_weight=best_params_by_kernel["rbf"].get("class_weight", None),
+                max_iter=max_iter_grid,
+            )
+            rbf_base_params = dict(rbf_18d["best_params"])
+            # Restore single-threaded BLAS guard for sequential 50k timing
+            configure_blas_threads(2)
+        else:
+            rbf_base_params = dict(best_params_by_kernel["rbf"])
+
         # Scale check for RBF on full dev_50k using internal stratified 80/20 split
-        rbf_base_params = dict(best_params_by_kernel["rbf"])
         c_star = float(rbf_base_params["C"])
         c_multipliers = (0.25, 1.0, 2.0, 5.0)
         X_tr_80, X_va_20, y_tr_80, y_va_20 = train_test_split(
@@ -1362,6 +1468,7 @@ def _run_subgroup3_feature_set_comparison(
                 cache_size_mb=cache_size_mb,
                 seed=seed,
                 n_quantiles=min(1000, max(10, len(X_tr_80))),
+                max_iter=max_iter_final,
             )
             cand_metrics = _fit_and_score_single(cand_pipe, X_tr_80, y_tr_80, X_va_20, y_va_20)
             scale_candidates.append(
@@ -1379,15 +1486,17 @@ def _run_subgroup3_feature_set_comparison(
 
         rbf_scale_check_results[feat_key] = {
             "c_star_from_10k": c_star,
+            "gamma_used": rbf_base_params["gamma"],
             "c_opt_on_50k": best_c_50k,
             "c_shifted": bool(not math.isclose(best_c_50k, c_star, rel_tol=1e-9)),
             "candidates": scale_candidates,
         }
 
         for kernel in ("rbf", "poly", "sigmoid", "linear"):
-            params = dict(best_params_by_kernel[kernel])
             if kernel == "rbf":
-                params["C"] = best_c_50k
+                params = {**rbf_base_params, "C": best_c_50k}
+            else:
+                params = dict(best_params_by_kernel[kernel])
             effective_params_50k[(feat_key, kernel)] = params
 
             pipe = build_svm_pipeline(
@@ -1397,6 +1506,7 @@ def _run_subgroup3_feature_set_comparison(
                 cache_size_mb=cache_size_mb,
                 seed=seed,
                 n_quantiles=n_quantiles,
+                max_iter=max_iter_final,
             )
 
             hit_max_iter = False
@@ -1413,7 +1523,7 @@ def _run_subgroup3_feature_set_comparison(
                 hit_max_iter = True
             elif isinstance(clf, LinearSVC):
                 n_iter = getattr(clf, "n_iter_", 0)
-                if int(np.max(n_iter)) >= int(getattr(clf, "max_iter", SAFE_MAX_ITER)):
+                if int(np.max(n_iter)) >= int(getattr(clf, "max_iter", max_iter_final)):
                     hit_max_iter = True
 
             t1 = time.perf_counter()
@@ -1432,6 +1542,7 @@ def _run_subgroup3_feature_set_comparison(
                 cache_size_mb=cache_size_mb,
                 seed=seed,
                 n_quantiles=cal_n_quantiles,
+                max_iter=max_iter_final,
             )
             cal_estimator = CalibratedClassifierCV(
                 estimator=cal_base_pipe,
@@ -1493,6 +1604,7 @@ def _run_subgroup3_feature_set_comparison(
                 "y_prob": y_prob,
                 "metrics": metrics,
                 "params": params,
+                "hit_max_iter": bool(hit_max_iter),
             }
 
     table_03 = pd.DataFrame(rows)
@@ -1537,12 +1649,22 @@ def _run_subgroup3_feature_set_comparison(
 
     table_04 = pd.DataFrame(mcnemar_rows)
 
+    assert rbf_18d is not None
     return {
         "table_03": table_03,
         "table_04": table_04,
         "predictions": predictions_store,
         "rbf_scale_check": rbf_scale_check_results,
         "effective_params_50k": {f"{k[0]}__{k[1]}": v for k, v in effective_params_50k.items()},
+        "rbf_grid_all18_coarse": rbf_18d["rbf_grid_coarse"],
+        "rbf_grid_all18_refined": rbf_18d["rbf_grid_refined"],
+        "rbf_all_18_tuning": {
+            "best_params": rbf_18d["best_params"],
+            "best_roc_auc": float(rbf_18d["best_roc_auc"]),
+            "coarse_center": rbf_18d["coarse_center"],
+            "optimum_is_interior": bool(rbf_18d["optimum_is_interior"]),
+            "max_iter_hits": rbf_18d["max_iter_hits"],
+        },
     }
 
 
@@ -1558,10 +1680,12 @@ def _run_subgroup4_learning_curve(
     *,
     best_scaler: str,
     best_params_by_kernel: dict[str, dict[str, Any]],
+    subgroup3_low8_records: dict[str, dict[str, Any]] | None = None,
     seed: int,
     dry_run: bool,
     n_jobs_effective: int,
     cache_size_mb: int,
+    max_iter_final: int = MAX_ITER_SAFEGUARD_FINAL,
 ) -> dict[str, Any]:
     feat_cols = SUSY_LOW_LEVEL_FEATURES
     X_hold, y_hold = _extract_xy(holdout_df, feat_cols)
@@ -1608,6 +1732,28 @@ def _run_subgroup4_learning_curve(
                     }
                 )
 
+    full_dev_n = int(len(dev_df))
+    parallel_tasks: list[dict[str, Any]] = []
+    reused_records: list[dict[str, Any]] = []
+    for task in tasks:
+        if (
+            subgroup3_low8_records is not None
+            and task["pool"] == "stratified"
+            and task["n_train"] == full_dev_n
+            and task["kernel"] in subgroup3_low8_records
+        ):
+            sg3_rec = subgroup3_low8_records[task["kernel"]]
+            reused_records.append(
+                {
+                    **task,
+                    "actual_n_train": full_dev_n,
+                    **sg3_rec["metrics"],
+                    "hit_max_iter": bool(sg3_rec.get("hit_max_iter", False)),
+                }
+            )
+        else:
+            parallel_tasks.append(task)
+
     def _eval_lc_task(task: dict[str, Any]) -> dict[str, Any]:
         src_df = quantum_5k_df if task["pool"] == "balanced" else dev_df
         sub_df = _stratified_subsample(src_df, task["n_train"], seed=task["seed"])
@@ -1620,6 +1766,7 @@ def _run_subgroup4_learning_curve(
             cache_size_mb=cache_size_mb,
             seed=task["seed"],
             n_quantiles=n_quantiles,
+            max_iter=max_iter_final,
         )
         m = _fit_and_score_single(
             pipe,
@@ -1635,8 +1782,17 @@ def _run_subgroup4_learning_curve(
             **m,
         }
 
-    per_seed_records = Parallel(n_jobs=n_jobs_effective)(delayed(_eval_lc_task)(t) for t in tasks)
-    per_seed_df = pd.DataFrame(per_seed_records)
+    parallel_records = (
+        Parallel(n_jobs=n_jobs_effective)(delayed(_eval_lc_task)(t) for t in parallel_tasks)
+        if parallel_tasks
+        else []
+    )
+    per_seed_records = parallel_records + reused_records
+    per_seed_df = (
+        pd.DataFrame(per_seed_records)
+        .sort_values(["kernel", "pool", "n_train", "seed"])
+        .reset_index(drop=True)
+    )
 
     metric_cols = (
         "accuracy",
@@ -2189,6 +2345,8 @@ def _log_subgroup_runs_to_wandb(
                 "holdout/rbf_all18_roc_auc": summary["subgroup3_feature_comparison"]["rbf_all_18"]["roc_auc"],
                 "holdout/rbf_all18_accuracy": summary["subgroup3_feature_comparison"]["rbf_all_18"]["accuracy"],
                 "holdout/rbf_all18_brier": summary["subgroup3_feature_comparison"]["rbf_all_18"]["brier_score"],
+                "holdout/rbf_all18_tuning_best_roc_auc": summary["subgroup3_feature_comparison"]["rbf_all_18_tuning"]["best_roc_auc"],
+                "holdout/rbf_all18_optimum_is_interior": int(summary["subgroup3_feature_comparison"]["rbf_all_18_tuning"]["optimum_is_interior"]),
             },
             "tables": ["table_03_feature_set_comparison", "table_04_mcnemar_tests"],
             "figures": ["fig03_roc_pr_kernels", "fig05_best_rbf_diagnostics"],
@@ -2326,12 +2484,16 @@ def run_classical_svm_benchmark(
         quantum_5k_df = _stratified_subsample(quantum_5k_full_df, min(240, len(quantum_5k_full_df)), seed=seed)
         n_tune = min(240, len(dev_df))
         cv_splits = 3
+        max_iter_grid = MAX_ITER_SAFEGUARD_GRID_DRY_RUN
+        max_iter_final = MAX_ITER_SAFEGUARD_FINAL_DRY_RUN
     else:
         dev_df = dev_full_df
         holdout_df = holdout_full_df
         quantum_5k_df = quantum_5k_full_df
         n_tune = min(10_000, len(dev_df))
         cv_splits = 5
+        max_iter_grid = MAX_ITER_SAFEGUARD_GRID
+        max_iter_final = MAX_ITER_SAFEGUARD_FINAL
 
     tune_df = _stratified_subsample(dev_df, n_tune, seed=seed)
     X_tune_low8, y_tune = _extract_xy(tune_df, SUSY_LOW_LEVEL_FEATURES)
@@ -2365,6 +2527,7 @@ def run_classical_svm_benchmark(
         dry_run=dry_run,
         n_jobs_effective=n_jobs_eff,
         cache_size_mb=cache_mb,
+        max_iter_grid=max_iter_grid,
     )
     table_02 = sg2["table_02"]
     _write_table_csv_and_tex(
@@ -2381,11 +2544,16 @@ def run_classical_svm_benchmark(
     sg3 = _run_subgroup3_feature_set_comparison(
         dev_df,
         holdout_df,
+        tune_df,
         best_scaler=best_scaler,
         best_params_by_kernel=sg2["best_params_by_kernel"],
+        cv_splits=cv_splits,
         seed=seed,
         dry_run=dry_run,
+        n_jobs_effective=n_jobs_eff,
         cache_size_mb=cache_mb,
+        max_iter_grid=max_iter_grid,
+        max_iter_final=max_iter_final,
     )
     table_03 = sg3["table_03"]
     table_04 = sg3["table_04"]
@@ -2403,18 +2571,30 @@ def run_classical_svm_benchmark(
         caption="Exact paired McNemar tests on sealed SUSY holdout (10k): 8 vs. 18 features and RBF vs. alternative kernels.",
         label="tab:exp02_mcnemar_tests",
     )
+    sg3["rbf_grid_all18_coarse"].to_csv(tables_dir / "rbf_grid_all18_coarse.csv", index=False)
+    sg3["rbf_grid_all18_refined"].to_csv(tables_dir / "rbf_grid_all18_refined.csv", index=False)
 
     # 5. Subgroup 4: Learning curves (RBF vs Linear on 8 raw features, parallelized)
+    lc_params_by_kernel = {
+        "rbf": dict(sg3["effective_params_50k"]["low_level_8__rbf"]),
+        "linear": dict(sg3["effective_params_50k"]["low_level_8__linear"]),
+    }
+    sg3_low8_records = {
+        kernel: sg3["predictions"][("low_level_8", kernel)]
+        for kernel in ("rbf", "linear")
+    }
     sg4 = _run_subgroup4_learning_curve(
         dev_df,
         quantum_5k_df,
         holdout_df,
         best_scaler=best_scaler,
-        best_params_by_kernel=sg2["best_params_by_kernel"],
+        best_params_by_kernel=lc_params_by_kernel,
+        subgroup3_low8_records=sg3_low8_records,
         seed=seed,
         dry_run=dry_run,
         n_jobs_effective=n_jobs_eff,
         cache_size_mb=cache_mb,
+        max_iter_final=max_iter_final,
     )
     table_05 = sg4["table_05"]
     _write_table_csv_and_tex(
@@ -2466,7 +2646,8 @@ def run_classical_svm_benchmark(
                 "dev_rows_used": int(len(dev_df)),
                 "holdout_rows_used": int(len(holdout_df)),
                 "quantum_5k_rows_used": int(len(quantum_5k_df)),
-                "max_iter_safeguard": SAFE_MAX_ITER,
+                "max_iter_safeguard_grid": int(max_iter_grid),
+                "max_iter_safeguard_final": int(max_iter_final),
                 "calibration_method": "sigmoid",
                 "bootstrap_resamples": 100 if dry_run else 1000,
                 "subgroup3_execution_mode": "sequential",
@@ -2487,6 +2668,8 @@ def run_classical_svm_benchmark(
                     },
                     "rbf_grid_coarse": {"csv": "tables/rbf_grid_coarse.csv"},
                     "rbf_grid_refined": {"csv": "tables/rbf_grid_refined.csv"},
+                    "rbf_grid_all18_coarse": {"csv": "tables/rbf_grid_all18_coarse.csv"},
+                    "rbf_grid_all18_refined": {"csv": "tables/rbf_grid_all18_refined.csv"},
                     "table_03_feature_set_comparison": {
                         "csv": "tables/table_03_feature_set_comparison.csv",
                         "tex": "tables/table_03_feature_set_comparison.tex",
@@ -2524,12 +2707,15 @@ def run_classical_svm_benchmark(
             },
             "subgroup3_feature_comparison": {
                 **sg3_summary_models,
+                "rbf_all_18_tuning": sg3["rbf_all_18_tuning"],
                 "rbf_50k_scale_check": sg3["rbf_scale_check"],
                 "effective_params_50k": sg3["effective_params_50k"],
             },
             "subgroup4_learning_curve": {
                 "num_aggregated_points": int(len(table_05)),
                 "num_total_runs": int(len(sg4["per_seed_df"])),
+                "params_used": lc_params_by_kernel,
+                "reused_full_dev_from_subgroup3": True,
             },
             "total_runtime_s": round(total_runtime_s, 3),
         }
