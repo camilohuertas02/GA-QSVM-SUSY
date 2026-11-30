@@ -49,3 +49,7 @@ Al terminar cambios importantes o cuando el usuario pida el reporte de estado:
 1. NO hagas `git commit` salvo que el usuario lo pida explícitamente.
 2. Ejecuta `./scripts/export_repo_status.sh`.
 3. Entrega únicamente un resumen conciso (máximo 10 líneas) con: rama activa, archivos creados/modificados, resultado de `uv run pytest -q`, resultado de `DRY_RUN=1` (si aplica) y pendientes.
+
+## Language Directive (Permanent)
+- All orders/prompts for `agy` and all repository code artifacts (Python modules, CLI, tests, Bash scripts, identifiers, docstrings, comments, logs, and figure labels generated in code) must be written strictly in **English**.
+- The modular LaTeX manuscript under `paper/` remains in **Spanish**.
