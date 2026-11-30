@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import math
@@ -9,7 +10,7 @@ import time
 import warnings
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Iterator, Sequence
 
 import matplotlib
 
@@ -26,6 +27,8 @@ from scipy.spatial.distance import cdist
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.metrics import accuracy_score, roc_auc_score
 from sklearn.model_selection import StratifiedKFold, StratifiedShuffleSplit
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import RobustScaler
 from sklearn.svm import SVC
 
 from ga_qsvm.datasets.susy import SUSY_LOW_LEVEL_FEATURES
@@ -202,6 +205,19 @@ def _log_hardware_banner_exp04(hw: dict[str, Any]) -> None:
         f"n_jobs_effective={hw['n_jobs_effective']}, "
         f"blas_capped={hw['blas_threads_capped_to_1']}, memory={mem_str}"
     )
+
+
+@contextlib.contextmanager
+def _single_threaded_timing_context() -> Iterator[None]:
+    """Enforce single-threaded BLAS/OpenMP execution during sequential timing measurements."""
+    _configure_worker_blas_threads()
+    try:
+        from threadpoolctl import threadpool_limits
+
+        with threadpool_limits(limits=1):
+            yield
+    except Exception:
+        yield
 
 
 def _get_transpiler_pass_manager() -> Any:
@@ -969,7 +985,7 @@ def evaluate_ga_circuit(
     return rec, False
 
 
-def evaluate_ga_circuit_both_kernels(
+def _evaluate_ga_circuit_both_kernels_timed(
     qc: QuantumCircuit,
     X_tr_ang: np.ndarray,
     y_tr: np.ndarray,
@@ -980,20 +996,34 @@ def evaluate_ga_circuit_both_kernels(
     c_value: float = 1.0,
     cache_fqk: dict[tuple[Any, ...], CircuitEvalRecord] | None = None,
     cache_pqk: dict[tuple[Any, ...], CircuitEvalRecord] | None = None,
-) -> tuple[CircuitEvalRecord, CircuitEvalRecord]:
-    """Evaluate a circuit for both FQK and PQK sharing exact statevectors and transpilation."""
+) -> tuple[CircuitEvalRecord, CircuitEvalRecord, dict[str, Any]]:
+    """Evaluate a circuit for both FQK and PQK with per-stage timing breakdown."""
+    t0_shared = time.perf_counter()
     sig = circuit_canonical_signature(qc)
     hit_f = cache_fqk is not None and sig in cache_fqk
     hit_p = cache_pqk is not None and sig in cache_pqk
     if hit_f and hit_p:
-        return cache_fqk[sig], cache_pqk[sig]  # type: ignore[index]
+        shared_s = time.perf_counter() - t0_shared
+        return (
+            cache_fqk[sig],  # type: ignore[index]
+            cache_pqk[sig],  # type: ignore[index]
+            {
+                "shared_s": float(shared_s),
+                "fqk_s": 0.0,
+                "pqk_s": 0.0,
+                "hit_f": True,
+                "hit_p": True,
+            },
+        )
 
     engine = VectorizedStatevectorEngine(qc, batch_size=512)
     psi_tr = engine.simulate_statevectors(X_tr_ang)
     psi_va = engine.simulate_statevectors(X_va_ang)
     cx_stats = transpile_and_measure_circuit(qc)
+    shared_s = time.perf_counter() - t0_shared
 
     # FQK
+    t0_f = time.perf_counter()
     if hit_f:
         rec_f = cache_fqk[sig]  # type: ignore[index]
     else:
@@ -1013,8 +1043,10 @@ def evaluate_ga_circuit_both_kernels(
         )
         if cache_fqk is not None:
             cache_fqk[sig] = rec_f
+    fqk_s = time.perf_counter() - t0_f
 
     # PQK
+    t0_p = time.perf_counter()
     if hit_p:
         rec_p = cache_pqk[sig]  # type: ignore[index]
     else:
@@ -1036,7 +1068,45 @@ def evaluate_ga_circuit_both_kernels(
         )
         if cache_pqk is not None:
             cache_pqk[sig] = rec_p
+    pqk_s = time.perf_counter() - t0_p
 
+    return (
+        rec_f,
+        rec_p,
+        {
+            "shared_s": float(shared_s),
+            "fqk_s": float(fqk_s),
+            "pqk_s": float(pqk_s),
+            "hit_f": bool(hit_f),
+            "hit_p": bool(hit_p),
+        },
+    )
+
+
+def evaluate_ga_circuit_both_kernels(
+    qc: QuantumCircuit,
+    X_tr_ang: np.ndarray,
+    y_tr: np.ndarray,
+    X_va_ang: np.ndarray,
+    y_va: np.ndarray,
+    *,
+    pqk_gamma: float = 1.0,
+    c_value: float = 1.0,
+    cache_fqk: dict[tuple[Any, ...], CircuitEvalRecord] | None = None,
+    cache_pqk: dict[tuple[Any, ...], CircuitEvalRecord] | None = None,
+) -> tuple[CircuitEvalRecord, CircuitEvalRecord]:
+    """Evaluate a circuit for both FQK and PQK sharing exact statevectors and transpilation."""
+    rec_f, rec_p, _ = _evaluate_ga_circuit_both_kernels_timed(
+        qc,
+        X_tr_ang,
+        y_tr,
+        X_va_ang,
+        y_va,
+        pqk_gamma=pqk_gamma,
+        c_value=c_value,
+        cache_fqk=cache_fqk,
+        cache_pqk=cache_pqk,
+    )
     return rec_f, rec_p
 
 
@@ -1136,6 +1206,7 @@ def run_single_ga_evolution(
     cache_misses = 0
 
     for gen in range(1, num_generations + 1):
+        t_gen0 = time.perf_counter()
         evals: list[CircuitEvalRecord] = []
         for qc in population:
             rec, was_hit = evaluate_ga_circuit(
@@ -1168,33 +1239,6 @@ def run_single_ga_evolution(
                 (e.val_roc_auc, e.transpiled_depth, e.transpiled_n_cx) for e in evals
             ]
 
-        history_rows.append(
-            {
-                "kernel": kernel,
-                "opt_mode": int(opt_mode),
-                "mode_name": mode_name,
-                "seed": int(seed),
-                "generation": int(gen),
-                "evaluations": int(gen * population_size),
-                "best_val_roc_auc": float(elite.val_roc_auc),
-                "pop_best_val_roc_auc": float(np.max(aucs)),
-                "mean_val_roc_auc": float(np.mean(aucs)),
-                "best_val_accuracy": float(elite.val_accuracy),
-                "pop_best_val_accuracy": float(np.max(accs)),
-                "hypervolume_2d": float(archive.hypervolume_2d()),
-                "hypervolume_3d": float(archive.hypervolume_3d()),
-                "archive_size": int(len(archive.entries)),
-                "mean_transpiled_depth": float(np.mean(t_depths)),
-                "min_transpiled_depth": int(np.min(t_depths)),
-                "elite_transpiled_depth": int(elite.transpiled_depth),
-                "mean_raw_depth": float(np.mean(r_depths)),
-                "mean_transpiled_n_cx": float(np.mean(t_cxs)),
-                "elite_transpiled_n_cx": int(elite.transpiled_n_cx),
-                "cache_hits": int(cache_hits),
-                "cache_misses": int(cache_misses),
-            }
-        )
-
         if gen < num_generations:
             half = population_size // 2
             parent_indices = select_next_parents(evals, opt_mode=opt_mode, num_select=half)
@@ -1222,7 +1266,51 @@ def run_single_ga_evolution(
 
             population = surviving_parents + offspring
 
+        gen_time_s = time.perf_counter() - t_gen0
+        total_evals_so_far = cache_hits + cache_misses
+        hit_rate_so_far = (
+            float(cache_hits / total_evals_so_far) if total_evals_so_far > 0 else 0.0
+        )
+        history_rows.append(
+            {
+                "kernel": kernel,
+                "opt_mode": int(opt_mode),
+                "mode_name": mode_name,
+                "seed": int(seed),
+                "generation": int(gen),
+                "evaluations": int(gen * population_size),
+                "best_val_roc_auc": float(elite.val_roc_auc),
+                "pop_best_val_roc_auc": float(np.max(aucs)),
+                "mean_val_roc_auc": float(np.mean(aucs)),
+                "best_val_accuracy": float(elite.val_accuracy),
+                "pop_best_val_accuracy": float(np.max(accs)),
+                "hypervolume_2d": float(archive.hypervolume_2d()),
+                "hypervolume_3d": float(archive.hypervolume_3d()),
+                "archive_size": int(len(archive.entries)),
+                "mean_transpiled_depth": float(np.mean(t_depths)),
+                "min_transpiled_depth": int(np.min(t_depths)),
+                "elite_transpiled_depth": int(elite.transpiled_depth),
+                "mean_raw_depth": float(np.mean(r_depths)),
+                "mean_transpiled_n_cx": float(np.mean(t_cxs)),
+                "elite_transpiled_n_cx": int(elite.transpiled_n_cx),
+                "cache_hits": int(cache_hits),
+                "cache_misses": int(cache_misses),
+                "n_unique_evaluated": int(len(cache)),
+                "cache_hit_rate": hit_rate_so_far,
+                "generation_time_s": float(gen_time_s),
+            }
+        )
+
     elapsed_s = time.perf_counter() - t0
+    evolution_time_s = float(elapsed_s)
+    mean_generation_time_s = float(evolution_time_s / num_generations)
+    total_evals = cache_hits + cache_misses
+    n_unique_evaluated = int(len(cache))
+    cache_hit_rate = float(cache_hits / total_evals) if total_evals > 0 else 0.0
+    for row in history_rows:
+        row["evolution_time_s"] = evolution_time_s
+        row["mean_generation_time_s"] = mean_generation_time_s
+
     serialized_archive = [
         {
             "qpy_bytes": circuit_to_qpy_bytes(e.circuit),
@@ -1243,9 +1331,13 @@ def run_single_ga_evolution(
         "opt_mode": int(opt_mode),
         "mode_name": mode_name,
         "seed": int(seed),
-        "elapsed_s": float(elapsed_s),
+        "elapsed_s": evolution_time_s,
+        "evolution_time_s": evolution_time_s,
+        "mean_generation_time_s": mean_generation_time_s,
         "cache_hits": int(cache_hits),
         "cache_misses": int(cache_misses),
+        "n_unique_evaluated": n_unique_evaluated,
+        "cache_hit_rate": cache_hit_rate,
         "history_rows": history_rows,
         "population_snapshots": population_snapshots,
         "archive": serialized_archive,
@@ -1269,6 +1361,7 @@ def run_single_random_search(
 ) -> dict[str, Any]:
     """Matched-budget random search ablation (population_size * num_generations) for both kernels."""
     t0 = time.perf_counter()
+    t0_split = time.perf_counter()
     split = draw_ga_internal_split(
         X_pool,
         y_pool,
@@ -1277,6 +1370,7 @@ def run_single_random_search(
         seed=seed,
         encoder_name=encoder_name,
     )
+    split_time_s = time.perf_counter() - t0_split
     X_tr_ang, y_tr = split["X_tr_ang"], split["y_tr"]
     X_va_ang, y_va = split["X_va_ang"], split["y_va"]
 
@@ -1298,16 +1392,32 @@ def run_single_random_search(
     arch_f = ParetoArchive(mode="random_search")
     arch_p = ParetoArchive(mode="random_search")
 
+    gen_overhead_total_s = 0.0
+    shared_eval_total_s = 0.0
+    fqk_eval_total_s = 0.0
+    pqk_eval_total_s = 0.0
+    hits_f = 0
+    misses_f = 0
+    hits_p = 0
+    misses_p = 0
+
     history_rows: list[dict[str, Any]] = []
     for gen in range(1, num_generations + 1):
+        gen_circuit_s = 0.0
+        gen_shared_s = 0.0
+        gen_fqk_s = 0.0
+        gen_pqk_s = 0.0
         batch_f: list[CircuitEvalRecord] = []
         batch_p: list[CircuitEvalRecord] = []
         for _ in range(population_size):
+            t_c0 = time.perf_counter()
             qc = canonicalize_ga_circuit(
                 qoop_generator.by_num_rotations_and_cnot(meta),
                 num_qubits=num_qubits,
             )
-            rec_f, rec_p = evaluate_ga_circuit_both_kernels(
+            gen_circuit_s += time.perf_counter() - t_c0
+
+            rec_f, rec_p, tinfo = _evaluate_ga_circuit_both_kernels_timed(
                 qc,
                 X_tr_ang,
                 y_tr,
@@ -1318,14 +1428,54 @@ def run_single_random_search(
                 cache_fqk=cache_f,
                 cache_pqk=cache_p,
             )
+            gen_shared_s += tinfo["shared_s"]
+            gen_fqk_s += tinfo["fqk_s"]
+            gen_pqk_s += tinfo["pqk_s"]
+            if tinfo["hit_f"]:
+                hits_f += 1
+            else:
+                misses_f += 1
+            if tinfo["hit_p"]:
+                hits_p += 1
+            else:
+                misses_p += 1
+
             batch_f.append(rec_f)
             batch_p.append(rec_p)
-            arch_f.update(qc, rec_f, generation=gen, source_seed=seed)
-            arch_p.update(qc, rec_p, generation=gen, source_seed=seed)
 
-        for kname, batch_recs, arch in (
-            ("fqk", batch_f, arch_f),
-            ("pqk", batch_p, arch_p),
+            t_af0 = time.perf_counter()
+            arch_f.update(qc, rec_f, generation=gen, source_seed=seed)
+            gen_fqk_s += time.perf_counter() - t_af0
+
+            t_ap0 = time.perf_counter()
+            arch_p.update(qc, rec_p, generation=gen, source_seed=seed)
+            gen_pqk_s += time.perf_counter() - t_ap0
+
+        gen_overhead_total_s += gen_circuit_s
+        shared_eval_total_s += gen_shared_s
+        fqk_eval_total_s += gen_fqk_s
+        pqk_eval_total_s += gen_pqk_s
+
+        evals_so_far = int(gen * population_size)
+        for kname, batch_recs, arch, k_hits, k_misses, k_cache, k_gen_s in (
+            (
+                "fqk",
+                batch_f,
+                arch_f,
+                hits_f,
+                misses_f,
+                cache_f,
+                gen_circuit_s + gen_shared_s + gen_fqk_s,
+            ),
+            (
+                "pqk",
+                batch_p,
+                arch_p,
+                hits_p,
+                misses_p,
+                cache_p,
+                gen_circuit_s + gen_shared_s + gen_pqk_s,
+            ),
         ):
             aucs = [e.val_roc_auc for e in batch_recs]
             accs = [e.val_accuracy for e in batch_recs]
@@ -1333,6 +1483,7 @@ def run_single_random_search(
             r_depths = [e.raw_depth for e in batch_recs]
             t_cxs = [e.transpiled_n_cx for e in batch_recs]
             elite = arch.best_entry().record
+            k_hit_rate = float(k_hits / evals_so_far) if evals_so_far > 0 else 0.0
             history_rows.append(
                 {
                     "kernel": kname,
@@ -1340,7 +1491,7 @@ def run_single_random_search(
                     "mode_name": "random_search",
                     "seed": int(seed),
                     "generation": int(gen),
-                    "evaluations": int(gen * population_size),
+                    "evaluations": evals_so_far,
                     "best_val_roc_auc": float(elite.val_roc_auc),
                     "pop_best_val_roc_auc": float(np.max(aucs)),
                     "mean_val_roc_auc": float(np.mean(aucs)),
@@ -1355,10 +1506,49 @@ def run_single_random_search(
                     "mean_raw_depth": float(np.mean(r_depths)),
                     "mean_transpiled_n_cx": float(np.mean(t_cxs)),
                     "elite_transpiled_n_cx": int(elite.transpiled_n_cx),
-                    "cache_hits": 0,
-                    "cache_misses": int(gen * population_size),
+                    "cache_hits": int(k_hits),
+                    "cache_misses": int(k_misses),
+                    "n_unique_evaluated": int(len(k_cache)),
+                    "cache_hit_rate": k_hit_rate,
+                    "generation_time_s": float(k_gen_s),
                 }
             )
+
+    worker_elapsed_s = float(time.perf_counter() - t0)
+    fqk_evolution_time_s = float(
+        split_time_s + gen_overhead_total_s + shared_eval_total_s + fqk_eval_total_s
+    )
+    pqk_evolution_time_s = float(
+        split_time_s + gen_overhead_total_s + shared_eval_total_s + pqk_eval_total_s
+    )
+    evo_time_by_kernel = {
+        "fqk": fqk_evolution_time_s,
+        "pqk": pqk_evolution_time_s,
+    }
+    mean_gen_time_by_kernel = {
+        "fqk": float(fqk_evolution_time_s / num_generations),
+        "pqk": float(pqk_evolution_time_s / num_generations),
+    }
+    for row in history_rows:
+        k = str(row["kernel"])
+        row["evolution_time_s"] = evo_time_by_kernel[k]
+        row["mean_generation_time_s"] = mean_gen_time_by_kernel[k]
+
+    total_evals = int(num_generations * population_size)
+    cache_stats_by_kernel = {
+        "fqk": {
+            "cache_hits": int(hits_f),
+            "cache_misses": int(misses_f),
+            "n_unique_evaluated": int(len(cache_f)),
+            "cache_hit_rate": float(hits_f / total_evals) if total_evals > 0 else 0.0,
+        },
+        "pqk": {
+            "cache_hits": int(hits_p),
+            "cache_misses": int(misses_p),
+            "n_unique_evaluated": int(len(cache_p)),
+            "cache_hit_rate": float(hits_p / total_evals) if total_evals > 0 else 0.0,
+        },
+    }
 
     def _serialize(arch: ParetoArchive) -> list[dict[str, Any]]:
         return [
@@ -1379,7 +1569,10 @@ def run_single_random_search(
 
     return {
         "seed": int(seed),
-        "elapsed_s": float(time.perf_counter() - t0),
+        "elapsed_s": worker_elapsed_s,
+        "evolution_time_s_by_kernel": evo_time_by_kernel,
+        "mean_generation_time_s_by_kernel": mean_gen_time_by_kernel,
+        "cache_stats_by_kernel": cache_stats_by_kernel,
         "history_rows": history_rows,
         "archives": {
             "fqk": _serialize(arch_f),
@@ -1587,80 +1780,174 @@ def evaluate_frozen_circuit_on_split(
     raise ValueError(f"Unsupported kernel {kernel!r}; expected 'fqk' or 'pqk'.")
 
 
+def _measure_sequential_online_timings(
+    *,
+    model_type: str,
+    kernel: str,
+    circuit: QuantumCircuit | None,
+    X_train_raw: np.ndarray,
+    y_train: np.ndarray,
+    X_test_raw: np.ndarray,
+    encoder_name: str,
+    seed: int,
+    best_c: float,
+    best_gamma: str | float,
+) -> dict[str, float]:
+    """Measure clean contention-free single-threaded online train/inference timings.
+
+    Times the exact final refit and prediction stages (excluding CV grid search and
+    probability calibration) sequentially with BLAS/OpenMP capped to 1 thread.
+    """
+    with _single_threaded_timing_context():
+        if model_type == "classical":
+            gamma_str = str(best_gamma)
+            gamma_param: str | float = (
+                gamma_str if gamma_str in {"scale", "auto"} else float(gamma_str)
+            )
+            pipe = Pipeline(
+                [
+                    ("scaler", RobustScaler()),
+                    ("svc", SVC(kernel="rbf", C=float(best_c), gamma=gamma_param)),
+                ]
+            )
+            t0_fit = time.perf_counter()
+            pipe.fit(X_train_raw, y_train)
+            fit_time = time.perf_counter() - t0_fit
+
+            t0_pred = time.perf_counter()
+            _ = pipe.decision_function(X_test_raw)
+            _ = pipe.predict(X_test_raw)
+            pred_time = time.perf_counter() - t0_pred
+
+            sv_time = 0.0
+            k_time = 0.0
+        else:
+            if circuit is None:
+                raise ValueError("circuit must be provided for quantum timing measurement.")
+            engine = VectorizedStatevectorEngine(circuit, batch_size=512)
+            scaler_full = make_angular_scaler(encoder_name, seed=int(seed))
+            X_train_ang = scaler_full.fit_transform(X_train_raw)
+            X_test_ang = scaler_full.transform(X_test_raw)
+
+            t0_sv = time.perf_counter()
+            psi_train = engine.simulate_statevectors(X_train_ang)
+            psi_test = engine.simulate_statevectors(X_test_ang)
+            sv_time = time.perf_counter() - t0_sv
+
+            if kernel == "fqk":
+                t0_k = time.perf_counter()
+                K_train = compute_fqk_kernel(psi_train, psi_train)
+                K_test = compute_fqk_kernel(psi_test, psi_train)
+                k_time = time.perf_counter() - t0_k
+            elif kernel == "pqk":
+                gamma_str = str(best_gamma)
+                gamma_spec: str | float = (
+                    gamma_str if gamma_str in {"scale", "auto"} else float(gamma_str)
+                )
+                t0_k = time.perf_counter()
+                R_train = engine.statevectors_to_1rdm_pauli(psi_train)
+                R_test = engine.statevectors_to_1rdm_pauli(psi_test)
+                best_g_num = resolve_pqk_gamma(gamma_spec, R_train)
+                K_train = compute_pqk_kernel(R_train, R_train, gamma=best_g_num)
+                K_test = compute_pqk_kernel(R_test, R_train, gamma=best_g_num)
+                k_time = time.perf_counter() - t0_k
+            else:
+                raise ValueError(f"Unsupported kernel {kernel!r}; expected 'fqk' or 'pqk'.")
+
+            t0_fit = time.perf_counter()
+            svc_final = SVC(kernel="precomputed", C=float(best_c))
+            svc_final.fit(K_train, y_train)
+            fit_time = time.perf_counter() - t0_fit
+
+            t0_pred = time.perf_counter()
+            _ = svc_final.decision_function(K_test)
+            _ = svc_final.predict(K_test)
+            pred_time = time.perf_counter() - t0_pred
+
+        total_online = float(sv_time + k_time + fit_time + pred_time)
+        return {
+            "statevector_time_s": float(sv_time),
+            "kernel_time_s": float(k_time),
+            "fit_time_s": float(fit_time),
+            "predict_time_s": float(pred_time),
+            "total_online_time_s": total_online,
+        }
+
+
 # ---------------------------------------------------------------------------
 # Top-Level Picklable Workers for Safe Parallelism
 # ---------------------------------------------------------------------------
 
 
 def _ga_evolution_worker(task: dict[str, Any]) -> dict[str, Any]:
-    _configure_worker_blas_threads()
-    return run_single_ga_evolution(
-        task["X_pool"],
-        task["y_pool"],
-        kernel=task["kernel"],
-        opt_mode=task["opt_mode"],
-        seed=task["seed"],
-        encoder_name=task["encoder_name"],
-        num_qubits=task["num_qubits"],
-        population_size=task["population_size"],
-        num_generations=task["num_generations"],
-        init_depth=task["init_depth"],
-        init_cnot=task["init_cnot"],
-        prob_mutate=task["prob_mutate"],
-        n_ga_train=task["n_ga_train"],
-        n_ga_val=task["n_ga_val"],
-        pqk_gamma=task["pqk_gamma"],
-    )
+    with _single_threaded_timing_context():
+        return run_single_ga_evolution(
+            task["X_pool"],
+            task["y_pool"],
+            kernel=task["kernel"],
+            opt_mode=task["opt_mode"],
+            seed=task["seed"],
+            encoder_name=task["encoder_name"],
+            num_qubits=task["num_qubits"],
+            population_size=task["population_size"],
+            num_generations=task["num_generations"],
+            init_depth=task["init_depth"],
+            init_cnot=task["init_cnot"],
+            prob_mutate=task["prob_mutate"],
+            n_ga_train=task["n_ga_train"],
+            n_ga_val=task["n_ga_val"],
+            pqk_gamma=task["pqk_gamma"],
+        )
 
 
 def _random_search_worker(task: dict[str, Any]) -> dict[str, Any]:
-    _configure_worker_blas_threads()
-    return run_single_random_search(
-        task["X_pool"],
-        task["y_pool"],
-        seed=task["seed"],
-        encoder_name=task["encoder_name"],
-        num_qubits=task["num_qubits"],
-        population_size=task["population_size"],
-        num_generations=task["num_generations"],
-        init_depth=task["init_depth"],
-        init_cnot=task["init_cnot"],
-        n_ga_train=task["n_ga_train"],
-        n_ga_val=task["n_ga_val"],
-        pqk_gamma=task["pqk_gamma"],
-    )
+    with _single_threaded_timing_context():
+        return run_single_random_search(
+            task["X_pool"],
+            task["y_pool"],
+            seed=task["seed"],
+            encoder_name=task["encoder_name"],
+            num_qubits=task["num_qubits"],
+            population_size=task["population_size"],
+            num_generations=task["num_generations"],
+            init_depth=task["init_depth"],
+            init_cnot=task["init_cnot"],
+            n_ga_train=task["n_ga_train"],
+            n_ga_val=task["n_ga_val"],
+            pqk_gamma=task["pqk_gamma"],
+        )
 
 
 def _holdout_eval_worker(task: dict[str, Any]) -> dict[str, Any]:
-    _configure_worker_blas_threads()
-    if task["model_type"] == "classical":
-        metrics = evaluate_classical_rbf_on_split(
-            task["X_train"],
-            task["y_train"],
-            task["X_test"],
-            task["y_test"],
-            seed=task["seed"],
-            c_grid=task["c_grid"],
-            gamma_grid=task["rbf_gamma_grid"],
-            cv_folds=task["cv_folds"],
-            return_predictions=task["return_predictions"],
-        )
-    else:
-        circuit = circuit_from_qpy_bytes(task["qpy_bytes"])
-        metrics = evaluate_frozen_circuit_on_split(
-            circuit,
-            task["X_train"],
-            task["y_train"],
-            task["X_test"],
-            task["y_test"],
-            kernel=task["kernel"],
-            encoder_name=task["encoder_name"],
-            seed=task["seed"],
-            c_grid=task["c_grid"],
-            pqk_gamma_grid=task["pqk_gamma_grid"],
-            cv_folds=task["cv_folds"],
-            return_predictions=task["return_predictions"],
-        )
+    with _single_threaded_timing_context():
+        if task["model_type"] == "classical":
+            metrics = evaluate_classical_rbf_on_split(
+                task["X_train"],
+                task["y_train"],
+                task["X_test"],
+                task["y_test"],
+                seed=task["seed"],
+                c_grid=task["c_grid"],
+                gamma_grid=task["rbf_gamma_grid"],
+                cv_folds=task["cv_folds"],
+                return_predictions=task["return_predictions"],
+            )
+        else:
+            circuit = circuit_from_qpy_bytes(task["qpy_bytes"])
+            metrics = evaluate_frozen_circuit_on_split(
+                circuit,
+                task["X_train"],
+                task["y_train"],
+                task["X_test"],
+                task["y_test"],
+                kernel=task["kernel"],
+                encoder_name=task["encoder_name"],
+                seed=task["seed"],
+                c_grid=task["c_grid"],
+                pqk_gamma_grid=task["pqk_gamma_grid"],
+                cv_folds=task["cv_folds"],
+                return_predictions=task["return_predictions"],
+            )
     return {
         "eval_key": task["eval_key"],
         "seed": int(task["seed"]),
@@ -1886,6 +2173,44 @@ def _select_and_export_pareto_circuits(
 # ---------------------------------------------------------------------------
 
 
+def _build_evolution_runs_per_seed_df(history_df: pd.DataFrame) -> pd.DataFrame:
+    """Build per-run/per-seed evolution summary table (one row per kernel, mode, seed)."""
+    max_gen = int(history_df["generation"].max())
+    final_df = history_df[history_df["generation"] == max_gen].copy()
+    mode_order = {"single_obj": 0, "pareto_2d": 1, "pareto_3d": 2, "random_search": 3}
+    final_df["_sort_k"] = final_df["kernel"].map(lambda k: 0 if k == "fqk" else 1)
+    final_df["_sort_m"] = final_df["mode_name"].map(lambda m: mode_order.get(str(m), 99))
+    cols = [
+        "kernel",
+        "opt_mode",
+        "mode_name",
+        "seed",
+        "generation",
+        "evaluations",
+        "best_val_roc_auc",
+        "best_val_accuracy",
+        "hypervolume_2d",
+        "hypervolume_3d",
+        "archive_size",
+        "elite_transpiled_depth",
+        "mean_transpiled_depth",
+        "min_transpiled_depth",
+        "elite_transpiled_n_cx",
+        "mean_transpiled_n_cx",
+        "cache_hits",
+        "cache_misses",
+        "n_unique_evaluated",
+        "cache_hit_rate",
+        "evolution_time_s",
+        "mean_generation_time_s",
+    ]
+    return (
+        final_df.sort_values(["_sort_k", "_sort_m", "seed"])[cols]
+        .rename(columns={"generation": "num_generations", "evaluations": "total_evaluations"})
+        .reset_index(drop=True)
+    )
+
+
 def _build_table01_mode_ablation(history_df: pd.DataFrame) -> pd.DataFrame:
     """Summarize final-generation evolution metrics across seeds for opt_mode 0/1/2 and random_search."""
     max_gen = int(history_df["generation"].max())
@@ -1929,6 +2254,16 @@ def _build_table01_mode_ablation(history_df: pd.DataFrame) -> pd.DataFrame:
                 if len(grp) > 1
                 else 0.0,
                 "mean_transpiled_n_cx_mean": float(grp["mean_transpiled_n_cx"].mean()),
+                "n_unique_evaluated_mean": float(grp["n_unique_evaluated"].mean()),
+                "cache_hit_rate_mean": float(grp["cache_hit_rate"].mean()),
+                "evolution_time_s_mean": float(grp["evolution_time_s"].mean()),
+                "evolution_time_s_std": float(grp["evolution_time_s"].std(ddof=1))
+                if len(grp) > 1
+                else 0.0,
+                "mean_generation_time_s_mean": float(grp["mean_generation_time_s"].mean()),
+                "mean_generation_time_s_std": float(grp["mean_generation_time_s"].std(ddof=1))
+                if len(grp) > 1
+                else 0.0,
                 "_sort_k": 0 if kernel == "fqk" else 1,
                 "_sort_m": mode_order.get(str(mode_name), 99),
             }
@@ -1970,6 +2305,7 @@ def _run_subgroup3_holdout_benchmark(
             unique_eval_specs[eval_key] = {
                 "model_type": "quantum",
                 "kernel": kernel,
+                "circuit": info["circuit"],
                 "qpy_bytes": circuit_to_qpy_bytes(info["circuit"]),
             }
         model_to_eval_key[model_id] = sig_key_map[pair_key]
@@ -1977,6 +2313,7 @@ def _run_subgroup3_holdout_benchmark(
     unique_eval_specs["classical_rbf"] = {
         "model_type": "classical",
         "kernel": "rbf",
+        "circuit": None,
         "qpy_bytes": None,
     }
     model_to_eval_key["classical_rbf"] = "classical_rbf"
@@ -2007,10 +2344,43 @@ def _run_subgroup3_holdout_benchmark(
                 }
             )
 
-    raw_outputs = _run_tasks(_holdout_eval_worker, tasks, n_jobs=n_jobs)
+    if n_jobs <= 1 or len(tasks) <= 1:
+        with _single_threaded_timing_context():
+            raw_outputs = _run_tasks(_holdout_eval_worker, tasks, n_jobs=1)
+    else:
+        raw_outputs = _run_tasks(_holdout_eval_worker, tasks, n_jobs=n_jobs)
+
     by_key_seed: dict[tuple[str, int], dict[str, Any]] = {
         (item["eval_key"], int(item["seed"])): item["metrics"] for item in raw_outputs
     }
+
+    # Replace parallel-worker timings with clean contention-free sequential timings when n_jobs > 1
+    if n_jobs > 1 and len(tasks) > 1:
+        for task in tasks:
+            eval_key = str(task["eval_key"])
+            seed_i = int(task["seed"])
+            m = by_key_seed[(eval_key, seed_i)]
+            seq_t = _measure_sequential_online_timings(
+                model_type=str(task["model_type"]),
+                kernel=str(task["kernel"]),
+                circuit=unique_eval_specs[eval_key]["circuit"],
+                X_train_raw=task["X_train"],
+                y_train=task["y_train"],
+                X_test_raw=X_test,
+                encoder_name=encoder_name,
+                seed=seed_i,
+                best_c=float(m["best_C"]),
+                best_gamma=m["best_gamma"],
+            )
+            m.update(seq_t)
+    else:
+        for m in by_key_seed.values():
+            m["total_online_time_s"] = float(
+                float(m["statevector_time_s"])
+                + float(m["kernel_time_s"])
+                + float(m["fit_time_s"])
+                + float(m["predict_time_s"])
+            )
 
     # Build per-seed table across all representative models + Classical RBF
     per_seed_rows: list[dict[str, Any]] = []
@@ -2093,60 +2463,6 @@ def _run_subgroup3_holdout_benchmark(
             )
     mcnemar_df = pd.DataFrame(mcnemar_rows)
 
-    # Clean single-worker sequential reference timings on ref_seed for key models
-    X_tr_ref, y_tr_ref = sample_stratified(X_pool, y_pool, n_train, seed=ref_seed)
-    seq_timing_models = [
-        m
-        for m in (
-            "ga_pqk_pareto3d_knee",
-            "ga_pqk_single_obj_best",
-            "ga_fqk_pareto3d_knee",
-            "ga_fqk_single_obj_best",
-            "classical_rbf",
-        )
-        if m in model_to_eval_key
-    ]
-    single_worker_timings: dict[str, dict[str, float]] = {}
-    for mid in seq_timing_models:
-        if mid == "classical_rbf":
-            m_seq = evaluate_classical_rbf_on_split(
-                X_tr_ref,
-                y_tr_ref,
-                X_test,
-                y_test,
-                seed=ref_seed,
-                c_grid=c_grid,
-                gamma_grid=rbf_gamma_grid,
-                cv_folds=cv_folds,
-            )
-        else:
-            info = representatives[mid]
-            m_seq = evaluate_frozen_circuit_on_split(
-                info["circuit"],
-                X_tr_ref,
-                y_tr_ref,
-                X_test,
-                y_test,
-                kernel=info["kernel"],
-                encoder_name=encoder_name,
-                seed=ref_seed,
-                c_grid=c_grid,
-                pqk_gamma_grid=pqk_gamma_grid,
-                cv_folds=cv_folds,
-            )
-        single_worker_timings[mid] = {
-            "statevector_time_s": float(m_seq["statevector_time_s"]),
-            "kernel_time_s": float(m_seq["kernel_time_s"]),
-            "fit_time_s": float(m_seq["fit_time_s"]),
-            "predict_time_s": float(m_seq["predict_time_s"]),
-            "total_time_s": float(
-                m_seq["statevector_time_s"]
-                + m_seq["kernel_time_s"]
-                + m_seq["fit_time_s"]
-                + m_seq["predict_time_s"]
-            ),
-        }
-
     # Aggregate summary table (table03_holdout_benchmark_comparison)
     summary_rows: list[dict[str, Any]] = []
     vs_rbf_lookup = {
@@ -2160,6 +2476,7 @@ def _run_subgroup3_holdout_benchmark(
         if row["comparison_type"] == "vs_single_obj_best"
     }
 
+    single_worker_timings: dict[str, dict[str, float]] = {}
     for model_id in ordered_model_ids:
         grp = per_seed_df[per_seed_df["model_id"] == model_id]
         ci = boot_cis[model_id]
@@ -2176,7 +2493,7 @@ def _run_subgroup3_holdout_benchmark(
             "n_seeds": int(len(grp)),
             "cv_roc_auc_mean": float(grp["cv_roc_auc"].mean()),
         }
-        for col in EVAL_METRIC_COLUMNS:
+        for col in (*EVAL_METRIC_COLUMNS, "total_online_time_s"):
             row[f"{col}_mean"] = float(grp[col].mean())
             row[f"{col}_std"] = float(grp[col].std(ddof=1)) if len(grp) > 1 else 0.0
         row.update(
@@ -2190,6 +2507,23 @@ def _run_subgroup3_holdout_benchmark(
             }
         )
         summary_rows.append(row)
+
+        ref_rows = grp[grp["seed"] == ref_seed]
+        ref_r = ref_rows.iloc[0] if not ref_rows.empty else grp.iloc[0]
+        single_worker_timings[model_id] = {
+            "statevector_time_s": float(ref_r["statevector_time_s"]),
+            "kernel_time_s": float(ref_r["kernel_time_s"]),
+            "fit_time_s": float(ref_r["fit_time_s"]),
+            "predict_time_s": float(ref_r["predict_time_s"]),
+            "total_online_time_s": float(ref_r["total_online_time_s"]),
+            "total_time_s": float(ref_r["total_online_time_s"]),
+            "statevector_time_s_mean": float(row["statevector_time_s_mean"]),
+            "kernel_time_s_mean": float(row["kernel_time_s_mean"]),
+            "fit_time_s_mean": float(row["fit_time_s_mean"]),
+            "predict_time_s_mean": float(row["predict_time_s_mean"]),
+            "total_online_time_s_mean": float(row["total_online_time_s_mean"]),
+            "total_online_time_s_std": float(row["total_online_time_s_std"]),
+        }
 
     summary_df = pd.DataFrame(summary_rows)
     return {
@@ -2303,12 +2637,13 @@ def _run_subgroup4_anatomy_geometry_and_lc(
     table04_df = pd.DataFrame(geom_anatomy_rows)
 
     # 2. Evolved Learning Curves on holdout_10k
-    lc_specs: list[tuple[str, str, str, str, bytes | None]] = [
+    lc_specs: list[tuple[str, str, str, str, QuantumCircuit | None, bytes | None]] = [
         (
             "ga_pqk_pareto3d_knee",
             "GA-PQK (Pareto-3D Knee)",
             "quantum",
             "pqk",
+            representatives["ga_pqk_pareto3d_knee"]["circuit"],
             circuit_to_qpy_bytes(representatives["ga_pqk_pareto3d_knee"]["circuit"]),
         ),
         (
@@ -2316,6 +2651,7 @@ def _run_subgroup4_anatomy_geometry_and_lc(
             "GA-PQK (Pareto-2D Knee)",
             "quantum",
             "pqk",
+            representatives["ga_pqk_pareto2d_knee"]["circuit"],
             circuit_to_qpy_bytes(representatives["ga_pqk_pareto2d_knee"]["circuit"]),
         ),
         (
@@ -2323,6 +2659,7 @@ def _run_subgroup4_anatomy_geometry_and_lc(
             "GA-PQK (Single-Obj)",
             "quantum",
             "pqk",
+            representatives["ga_pqk_single_obj_best"]["circuit"],
             circuit_to_qpy_bytes(representatives["ga_pqk_single_obj_best"]["circuit"]),
         ),
         (
@@ -2330,6 +2667,7 @@ def _run_subgroup4_anatomy_geometry_and_lc(
             "GA-FQK (Pareto-3D Knee)",
             "quantum",
             "fqk",
+            representatives["ga_fqk_pareto3d_knee"]["circuit"],
             circuit_to_qpy_bytes(representatives["ga_fqk_pareto3d_knee"]["circuit"]),
         ),
         (
@@ -2337,6 +2675,7 @@ def _run_subgroup4_anatomy_geometry_and_lc(
             "GA-FQK (Single-Obj)",
             "quantum",
             "fqk",
+            representatives["ga_fqk_single_obj_best"]["circuit"],
             circuit_to_qpy_bytes(representatives["ga_fqk_single_obj_best"]["circuit"]),
         ),
         (
@@ -2345,16 +2684,18 @@ def _run_subgroup4_anatomy_geometry_and_lc(
             "classical",
             "rbf",
             None,
+            None,
         ),
     ]
     label_lookup = {spec[0]: spec[1] for spec in lc_specs}
     kernel_lookup = {spec[0]: spec[3] for spec in lc_specs}
+    circuit_lookup = {spec[0]: spec[4] for spec in lc_specs}
 
     lc_tasks: list[dict[str, Any]] = []
     for n_tr in lc_sizes:
         for seed in seeds_lc:
             X_tr, y_tr = sample_stratified(X_pool, y_pool, int(n_tr), seed=int(seed))
-            for mid, _label, mtype, kernel, qbytes in lc_specs:
+            for mid, _label, mtype, kernel, _circ, qbytes in lc_specs:
                 lc_tasks.append(
                     {
                         "eval_key": mid,
@@ -2376,14 +2717,42 @@ def _run_subgroup4_anatomy_geometry_and_lc(
                     }
                 )
 
-    lc_raw = _run_tasks(_holdout_eval_worker, lc_tasks, n_jobs=n_jobs)
+    if n_jobs <= 1 or len(lc_tasks) <= 1:
+        with _single_threaded_timing_context():
+            lc_raw = _run_tasks(_holdout_eval_worker, lc_tasks, n_jobs=1)
+    else:
+        lc_raw = _run_tasks(_holdout_eval_worker, lc_tasks, n_jobs=n_jobs)
+
+    # Replace parallel-worker timings with clean contention-free sequential timings when n_jobs > 1
+    if n_jobs > 1 and len(lc_tasks) > 1:
+        for task, item in zip(lc_tasks, lc_raw):
+            mid = str(item["eval_key"])
+            m = item["metrics"]
+            seq_t = _measure_sequential_online_timings(
+                model_type=str(task["model_type"]),
+                kernel=str(task["kernel"]),
+                circuit=circuit_lookup[mid],
+                X_train_raw=task["X_train"],
+                y_train=task["y_train"],
+                X_test_raw=X_test,
+                encoder_name=encoder_name,
+                seed=int(task["seed"]),
+                best_c=float(m["best_C"]),
+                best_gamma=m["best_gamma"],
+            )
+            m.update(seq_t)
+
     lc_per_seed_rows: list[dict[str, Any]] = []
     for item in lc_raw:
         mid = str(item["eval_key"])
         m = item["metrics"]
-        total_time = float(
-            m["statevector_time_s"] + m["kernel_time_s"] + m["fit_time_s"] + m["predict_time_s"]
+        total_online_time = float(
+            float(m["statevector_time_s"])
+            + float(m["kernel_time_s"])
+            + float(m["fit_time_s"])
+            + float(m["predict_time_s"])
         )
+        m["total_online_time_s"] = total_online_time
         lc_per_seed_rows.append(
             {
                 "model_id": mid,
@@ -2391,7 +2760,7 @@ def _run_subgroup4_anatomy_geometry_and_lc(
                 "kernel": kernel_lookup[mid],
                 "n_train": int(item["n_train"]),
                 "seed": int(item["seed"]),
-                "total_time_s": total_time,
+                "total_time_s": total_online_time,
                 **m,
             }
         )
@@ -2400,6 +2769,7 @@ def _run_subgroup4_anatomy_geometry_and_lc(
     lc_summary_rows: list[dict[str, Any]] = []
     order_map = {spec[0]: idx for idx, spec in enumerate(lc_specs)}
     for (mid, n_tr), grp in lc_per_seed_df.groupby(["model_id", "n_train"], sort=False):
+        has_std = len(grp) > 1
         lc_summary_rows.append(
             {
                 "model_id": str(mid),
@@ -2408,15 +2778,36 @@ def _run_subgroup4_anatomy_geometry_and_lc(
                 "n_train": int(n_tr),
                 "n_seeds": int(len(grp)),
                 "roc_auc_mean": float(grp["roc_auc"].mean()),
-                "roc_auc_std": float(grp["roc_auc"].std(ddof=1)) if len(grp) > 1 else 0.0,
+                "roc_auc_std": float(grp["roc_auc"].std(ddof=1)) if has_std else 0.0,
                 "accuracy_mean": float(grp["accuracy"].mean()),
-                "accuracy_std": float(grp["accuracy"].std(ddof=1)) if len(grp) > 1 else 0.0,
+                "accuracy_std": float(grp["accuracy"].std(ddof=1)) if has_std else 0.0,
                 "balanced_accuracy_mean": float(grp["balanced_accuracy"].mean()),
                 "pr_auc_mean": float(grp["pr_auc"].mean()),
                 "f1_mean": float(grp["f1"].mean()),
                 "brier_score_mean": float(grp["brier_score"].mean()),
                 "support_vector_ratio_mean": float(grp["support_vector_ratio"].mean()),
-                "total_time_s_mean": float(grp["total_time_s"].mean()),
+                "statevector_time_s_mean": float(grp["statevector_time_s"].mean()),
+                "statevector_time_s_std": float(grp["statevector_time_s"].std(ddof=1))
+                if has_std
+                else 0.0,
+                "kernel_time_s_mean": float(grp["kernel_time_s"].mean()),
+                "kernel_time_s_std": float(grp["kernel_time_s"].std(ddof=1))
+                if has_std
+                else 0.0,
+                "fit_time_s_mean": float(grp["fit_time_s"].mean()),
+                "fit_time_s_std": float(grp["fit_time_s"].std(ddof=1)) if has_std else 0.0,
+                "predict_time_s_mean": float(grp["predict_time_s"].mean()),
+                "predict_time_s_std": float(grp["predict_time_s"].std(ddof=1))
+                if has_std
+                else 0.0,
+                "total_online_time_s_mean": float(grp["total_online_time_s"].mean()),
+                "total_online_time_s_std": float(grp["total_online_time_s"].std(ddof=1))
+                if has_std
+                else 0.0,
+                "total_time_s_mean": float(grp["total_online_time_s"].mean()),
+                "total_time_s_std": float(grp["total_online_time_s"].std(ddof=1))
+                if has_std
+                else 0.0,
                 "_ord": order_map[str(mid)],
             }
         )
@@ -3064,6 +3455,67 @@ def _log_exp04_wandb(
         p = output_dir / rel_png
         return wb.Image(str(p)) if p.is_file() else None
 
+    timings = summary["timings"]
+    offline_t = timings["offline_search"]
+    online_t = timings["online_evaluation"]
+    by_km = offline_t["by_kernel_mode"]
+
+    ga_evo_means = [
+        by_km[k][m]["evolution_time_s_mean"]
+        for k in DEFAULT_KERNELS
+        for m in ("single_obj", "pareto_2d", "pareto_3d")
+        if k in by_km and m in by_km[k]
+    ]
+    ga_gen_means = [
+        by_km[k][m]["mean_generation_time_s_mean"]
+        for k in DEFAULT_KERNELS
+        for m in ("single_obj", "pareto_2d", "pareto_3d")
+        if k in by_km and m in by_km[k]
+    ]
+    rand_evo_means = [
+        by_km[k]["random_search"]["evolution_time_s_mean"]
+        for k in DEFAULT_KERNELS
+        if k in by_km and "random_search" in by_km[k]
+    ]
+    rand_gen_means = [
+        by_km[k]["random_search"]["mean_generation_time_s_mean"]
+        for k in DEFAULT_KERNELS
+        if k in by_km and "random_search" in by_km[k]
+    ]
+
+    sg1_timing_payload: dict[str, Any] = {
+        "evolution_time_s": float(np.mean(ga_evo_means)) if ga_evo_means else 0.0,
+        "mean_generation_time_s": float(np.mean(ga_gen_means)) if ga_gen_means else 0.0,
+        "ga_subgroup_wall_time_s": offline_t["ga_subgroup_wall_time_s"],
+        "ga_cpu_equiv_time_s": offline_t["ga_cpu_equiv_time_s"],
+        "n_jobs_effective": timings["hardware"]["n_jobs_effective"],
+    }
+    for k in DEFAULT_KERNELS:
+        for m in ("single_obj", "pareto_2d", "pareto_3d"):
+            if k in by_km and m in by_km[k]:
+                sg1_timing_payload[f"{k}_{m}_evolution_time_s_mean"] = by_km[k][m][
+                    "evolution_time_s_mean"
+                ]
+                sg1_timing_payload[f"{k}_{m}_mean_generation_time_s_mean"] = by_km[k][m][
+                    "mean_generation_time_s_mean"
+                ]
+
+    sg2_timing_payload: dict[str, Any] = {
+        "evolution_time_s": float(np.mean(rand_evo_means)) if rand_evo_means else 0.0,
+        "mean_generation_time_s": float(np.mean(rand_gen_means)) if rand_gen_means else 0.0,
+        "random_subgroup_wall_time_s": offline_t["random_subgroup_wall_time_s"],
+        "random_cpu_equiv_time_s": offline_t["random_cpu_equiv_time_s"],
+        "n_jobs_effective": timings["hardware"]["n_jobs_effective"],
+    }
+    for k in DEFAULT_KERNELS:
+        if k in by_km and "random_search" in by_km[k]:
+            sg2_timing_payload[f"{k}_random_search_evolution_time_s_mean"] = by_km[k][
+                "random_search"
+            ]["evolution_time_s_mean"]
+            sg2_timing_payload[f"{k}_random_search_mean_generation_time_s_mean"] = by_km[k][
+                "random_search"
+            ]["mean_generation_time_s_mean"]
+
     subgroup_payloads = [
         (
             "evolution-single-vs-pareto",
@@ -3074,6 +3526,7 @@ def _log_exp04_wandb(
                 "fig02_convergence_and_hypervolume": _img(figures["fig02"]["png"]),
                 "pqk_pareto3d_hv3d_mean": summary["evolution_highlights"]["pqk_pareto3d_hv3d_mean"],
                 "fqk_pareto3d_hv3d_mean": summary["evolution_highlights"]["fqk_pareto3d_hv3d_mean"],
+                **sg1_timing_payload,
             },
         ),
         (
@@ -3082,6 +3535,7 @@ def _log_exp04_wandb(
             {
                 "pqk_random_hv3d_mean": summary["evolution_highlights"]["pqk_random_hv3d_mean"],
                 "fqk_random_hv3d_mean": summary["evolution_highlights"]["fqk_random_hv3d_mean"],
+                **sg2_timing_payload,
             },
         ),
         (
@@ -3100,6 +3554,7 @@ def _log_exp04_wandb(
                 "classical_rbf_holdout_auc": summary["top_models"]["classical_rbf"][
                     "roc_auc_mean"
                 ],
+                "holdout_subgroup_wall_time_s": online_t["holdout_subgroup_wall_time_s"],
             },
         ),
         (
@@ -3110,12 +3565,15 @@ def _log_exp04_wandb(
                 "table05_evolved_learning_curves": _df_to_table(tables["table05"]),
                 "fig04_kernel_geometry_and_anatomy": _img(figures["fig04"]["png"]),
                 "fig05_evolved_learning_curves": _img(figures["fig05"]["png"]),
+                "anatomy_and_learning_curve_wall_time_s": online_t[
+                    "anatomy_and_learning_curve_wall_time_s"
+                ],
             },
         ),
     ]
 
     for job_type, detail, payload in subgroup_payloads:
-        wb.init(
+        sg_run = wb.init(
             entity=wandb_entity,
             project=wandb_project,
             group=wandb_group,
@@ -3127,6 +3585,11 @@ def _log_exp04_wandb(
         )
         try:
             wb.log({k: v for k, v in payload.items() if v is not None})
+            run_summary = getattr(sg_run, "summary", None)
+            if run_summary is not None:
+                for skey in ("evolution_time_s", "mean_generation_time_s"):
+                    if skey in payload and payload[skey] is not None:
+                        run_summary[skey] = _json_safe(payload[skey])
         finally:
             wb.finish()
 
@@ -3142,21 +3605,41 @@ def _log_exp04_wandb(
         reinit=True,
     )
     try:
-        wb.log(
-            _json_safe(
-                {
-                    "summary/best_evolved_pqk_roc_auc": summary["top_models"]["best_evolved_pqk"][
-                        "roc_auc_mean"
-                    ],
-                    "summary/best_evolved_fqk_roc_auc": summary["top_models"]["best_evolved_fqk"][
-                        "roc_auc_mean"
-                    ],
-                    "summary/classical_rbf_roc_auc": summary["top_models"]["classical_rbf"][
-                        "roc_auc_mean"
-                    ],
-                }
-            )
+        summary_log_payload = _json_safe(
+            {
+                "summary/best_evolved_pqk_roc_auc": summary["top_models"]["best_evolved_pqk"][
+                    "roc_auc_mean"
+                ],
+                "summary/best_evolved_fqk_roc_auc": summary["top_models"]["best_evolved_fqk"][
+                    "roc_auc_mean"
+                ],
+                "summary/classical_rbf_roc_auc": summary["top_models"]["classical_rbf"][
+                    "roc_auc_mean"
+                ],
+                "summary/evolution_time_s": sg1_timing_payload["evolution_time_s"],
+                "summary/mean_generation_time_s": sg1_timing_payload["mean_generation_time_s"],
+                "summary/total_offline_wall_time_s": offline_t["total_offline_wall_time_s"],
+                "summary/total_offline_cpu_equiv_time_s": offline_t[
+                    "total_offline_cpu_equiv_time_s"
+                ],
+                "summary/holdout_subgroup_wall_time_s": online_t["holdout_subgroup_wall_time_s"],
+                "summary/anatomy_and_learning_curve_wall_time_s": online_t[
+                    "anatomy_and_learning_curve_wall_time_s"
+                ],
+                "summary/total_pipeline_wall_time_s": timings["total_pipeline_wall_time_s"],
+                "summary/n_jobs_effective": timings["hardware"]["n_jobs_effective"],
+            }
         )
+        wb.log(summary_log_payload)
+        run_summary = getattr(run, "summary", None)
+        if run_summary is not None:
+            run_summary["evolution_time_s"] = sg1_timing_payload["evolution_time_s"]
+            run_summary["mean_generation_time_s"] = sg1_timing_payload["mean_generation_time_s"]
+            run_summary["total_offline_wall_time_s"] = offline_t["total_offline_wall_time_s"]
+            run_summary["total_offline_cpu_equiv_time_s"] = offline_t[
+                "total_offline_cpu_equiv_time_s"
+            ]
+            run_summary["total_pipeline_wall_time_s"] = timings["total_pipeline_wall_time_s"]
         log_fn = getattr(run, "log_artifact", None) or getattr(wb, "log_artifact", None)
         if getattr(wb, "Artifact", None) is not None and log_fn is not None:
             art = wb.Artifact(
@@ -3288,6 +3771,7 @@ def run_ga_qsvm_pareto_experiment(
         f"[{EXPERIMENT_NAME}] Running Subgroup 1: evolution-single-vs-pareto "
         f"(pop={pop_size}, gens={n_gens}, seeds={len(ga_seeds)}, encoder={encoder}) ..."
     )
+    t0_sg1 = time.perf_counter()
     ga_tasks: list[dict[str, Any]] = []
     for kernel in DEFAULT_KERNELS:
         for opt_mode in DEFAULT_OPT_MODES:
@@ -3312,12 +3796,14 @@ def run_ga_qsvm_pareto_experiment(
                     }
                 )
     ga_results = _run_tasks(_ga_evolution_worker, ga_tasks, n_jobs=eff_jobs)
+    ga_subgroup_wall_time_s = float(time.perf_counter() - t0_sg1)
 
     # Subgroup 2: Matched-Budget Random Search Ablation
     print(
         f"[{EXPERIMENT_NAME}] Running Subgroup 2: random-search-ablation "
         f"(budget={pop_size * n_gens} circuits/seed, seeds={len(ga_seeds)}) ..."
     )
+    t0_sg2 = time.perf_counter()
     rand_tasks: list[dict[str, Any]] = [
         {
             "X_pool": X_pool_5k,
@@ -3336,12 +3822,20 @@ def run_ga_qsvm_pareto_experiment(
         for seed in ga_seeds
     ]
     random_results = _run_tasks(_random_search_worker, rand_tasks, n_jobs=eff_jobs)
+    random_subgroup_wall_time_s = float(time.perf_counter() - t0_sg2)
+    total_offline_wall_time_s = float(ga_subgroup_wall_time_s + random_subgroup_wall_time_s)
+    ga_cpu_equiv_time_s = float(sum(float(r["evolution_time_s"]) for r in ga_results))
+    random_cpu_equiv_time_s = float(sum(float(r["elapsed_s"]) for r in random_results))
+    total_offline_cpu_equiv_time_s = float(ga_cpu_equiv_time_s + random_cpu_equiv_time_s)
 
     all_history_rows = [row for r in ga_results for row in r["history_rows"]] + [
         row for r in random_results for row in r["history_rows"]
     ]
     history_df = pd.DataFrame(all_history_rows)
     history_df.to_csv(tables_dir / "evolution_generation_history.csv", index=False)
+
+    evolution_runs_df = _build_evolution_runs_per_seed_df(history_df)
+    evolution_runs_df.to_csv(tables_dir / "evolution_runs_per_seed.csv", index=False)
 
     table01_df = _build_table01_mode_ablation(history_df)
     write_table_csv_and_tex(
@@ -3362,11 +3856,15 @@ def run_ga_qsvm_pareto_experiment(
             "archive_size_mean",
             "elite_transpiled_depth_mean",
             "elite_transpiled_n_cx_mean",
+            "evolution_time_s_mean",
+            "evolution_time_s_std",
+            "mean_generation_time_s_mean",
         ],
     )
 
     # Subgroup 3: Frozen Pareto Circuit Export & Sealed Holdout Evaluation
     print(f"[{EXPERIMENT_NAME}] Running Subgroup 3: frozen-pareto-holdout-eval ...")
+    t0_sg3 = time.perf_counter()
     export_bundle = _select_and_export_pareto_circuits(
         ga_results,
         random_results,
@@ -3411,6 +3909,7 @@ def run_ga_qsvm_pareto_experiment(
         bootstrap_B=bootstrap_B,
         n_jobs=eff_jobs,
     )
+    holdout_subgroup_wall_time_s = float(time.perf_counter() - t0_sg3)
     table03_df = holdout_bundle["summary_df"]
     holdout_bundle["per_seed_df"].to_csv(
         tables_dir / "holdout_benchmark_per_seed.csv", index=False
@@ -3437,11 +3936,17 @@ def run_ga_qsvm_pareto_experiment(
             "brier_score_mean",
             "generalization_gap_mean",
             "mcnemar_p_vs_rbf",
+            "statevector_time_s_mean",
+            "kernel_time_s_mean",
+            "fit_time_s_mean",
+            "predict_time_s_mean",
+            "total_online_time_s_mean",
         ],
     )
 
     # Subgroup 4: Evolved Circuit Anatomy, Kernel Geometry & Learning Curves
     print(f"[{EXPERIMENT_NAME}] Running Subgroup 4: evolved-circuit-anatomy-and-geometry ...")
+    t0_sg4 = time.perf_counter()
     sg4_bundle = _run_subgroup4_anatomy_geometry_and_lc(
         representatives,
         table03_df,
@@ -3461,6 +3966,7 @@ def run_ga_qsvm_pareto_experiment(
         out_root=out_root,
         n_jobs=eff_jobs,
     )
+    sg4_wall_time_s = float(time.perf_counter() - t0_sg4)
     table04_df = sg4_bundle["table04_df"]
     table05_df = sg4_bundle["table05_df"]
     sg4_bundle["lc_per_seed_df"].to_csv(
@@ -3499,7 +4005,12 @@ def run_ga_qsvm_pareto_experiment(
             "accuracy_mean",
             "brier_score_mean",
             "support_vector_ratio_mean",
-            "total_time_s_mean",
+            "statevector_time_s_mean",
+            "kernel_time_s_mean",
+            "fit_time_s_mean",
+            "predict_time_s_mean",
+            "total_online_time_s_mean",
+            "total_online_time_s_std",
         ],
     )
 
@@ -3539,14 +4050,80 @@ def run_ga_qsvm_pareto_experiment(
         "total_ga_cache_misses": int(sum(r["cache_misses"] for r in ga_results)),
     }
 
-    elapsed_total = time.perf_counter() - t0_total
+    offline_by_kernel_mode: dict[str, dict[str, dict[str, Any]]] = {}
+    for kernel in DEFAULT_KERNELS:
+        offline_by_kernel_mode[kernel] = {}
+        for mode_name in ("single_obj", "pareto_2d", "pareto_3d", "random_search"):
+            sub = table01_df[
+                (table01_df["kernel"] == kernel) & (table01_df["mode_name"] == mode_name)
+            ]
+            if sub.empty:
+                continue
+            r0 = sub.iloc[0]
+            offline_by_kernel_mode[kernel][mode_name] = {
+                "n_seeds": int(r0["n_seeds"]),
+                "evolution_time_s_mean": float(r0["evolution_time_s_mean"]),
+                "evolution_time_s_std": float(r0["evolution_time_s_std"]),
+                "mean_generation_time_s_mean": float(r0["mean_generation_time_s_mean"]),
+                "mean_generation_time_s_std": float(r0["mean_generation_time_s_std"]),
+                "n_unique_evaluated_mean": float(r0["n_unique_evaluated_mean"]),
+                "cache_hit_rate_mean": float(r0["cache_hit_rate_mean"]),
+            }
+
+    online_representative_timings: dict[str, dict[str, Any]] = {}
+    for _, row in table03_df.iterrows():
+        mid = str(row["model_id"])
+        online_representative_timings[mid] = {
+            "kernel": str(row["kernel"]),
+            "role": str(row["role"]),
+            "n_train": int(n_train_holdout),
+            "statevector_time_s_mean": float(row["statevector_time_s_mean"]),
+            "statevector_time_s_std": float(row["statevector_time_s_std"]),
+            "kernel_time_s_mean": float(row["kernel_time_s_mean"]),
+            "kernel_time_s_std": float(row["kernel_time_s_std"]),
+            "fit_time_s_mean": float(row["fit_time_s_mean"]),
+            "fit_time_s_std": float(row["fit_time_s_std"]),
+            "predict_time_s_mean": float(row["predict_time_s_mean"]),
+            "predict_time_s_std": float(row["predict_time_s_std"]),
+            "total_online_time_s": float(row["total_online_time_s_mean"]),
+            "total_online_time_s_mean": float(row["total_online_time_s_mean"]),
+            "total_online_time_s_std": float(row["total_online_time_s_std"]),
+        }
+
+    elapsed_total = float(time.perf_counter() - t0_total)
+    timings_block: dict[str, Any] = {
+        "hardware": {
+            "detected_cpus": int(hardware["detected_cpus"]),
+            "requested_n_jobs": hardware["requested_n_jobs"],
+            "n_jobs_effective": int(eff_jobs),
+        },
+        "offline_search": {
+            "ga_subgroup_wall_time_s": ga_subgroup_wall_time_s,
+            "random_subgroup_wall_time_s": random_subgroup_wall_time_s,
+            "total_offline_wall_time_s": total_offline_wall_time_s,
+            "total_offline_cpu_equiv_time_s": total_offline_cpu_equiv_time_s,
+            "total_offline_cpu_equiv_ceiling_s": float(total_offline_wall_time_s * eff_jobs),
+            "ga_cpu_equiv_time_s": ga_cpu_equiv_time_s,
+            "random_cpu_equiv_time_s": random_cpu_equiv_time_s,
+            "by_kernel_mode": offline_by_kernel_mode,
+        },
+        "online_evaluation": {
+            "holdout_subgroup_wall_time_s": holdout_subgroup_wall_time_s,
+            "anatomy_and_learning_curve_wall_time_s": sg4_wall_time_s,
+            "n_train_reference": int(n_train_holdout),
+            "representative_models": online_representative_timings,
+        },
+        "total_pipeline_wall_time_s": elapsed_total,
+    }
+
     summary: dict[str, Any] = {
         "experiment": EXPERIMENT_NAME,
         "dry_run": bool(dry_run),
-        "elapsed_total_s": float(elapsed_total),
+        "elapsed_total_s": elapsed_total,
         "output_dir": to_repo_relative_path(out_root, fallback_base=out_root),
         "encoder": encoder,
         "hardware": hardware,
+        "timings": timings_block,
         "ga_config": {
             "num_qubits": NUM_QUBITS,
             "population_size": pop_size,
@@ -3622,6 +4199,7 @@ def run_ga_qsvm_pareto_experiment(
                 "table05_csv": "tables/table05_evolved_learning_curves.csv",
                 "table05_tex": "tables/table05_evolved_learning_curves.tex",
                 "evolution_generation_history_csv": "tables/evolution_generation_history.csv",
+                "evolution_runs_per_seed_csv": "tables/evolution_runs_per_seed.csv",
                 "holdout_benchmark_per_seed_csv": "tables/holdout_benchmark_per_seed.csv",
                 "evolved_learning_curves_per_seed_csv": "tables/evolved_learning_curves_per_seed.csv",
                 "statistical_tests_csv": "tables/statistical_tests_mcnemar_and_bootstrap.csv",
