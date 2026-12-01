@@ -1,0 +1,32 @@
+\begin{table}[htbp]
+\centering
+\caption{Evolución de la pureza física $\overline{\mathrm{Tr}(\rho^2)}$ y la geometría espectral de la matriz de Gram ($N_{\mathrm{diag}} = 400$ eventos balanceados ordenados por clase) bajo el perfil compuesto NISQ ($\lambda \in \{0.0, 1.0, 3.0\}$). Se incluyen la varianza fuera de diagonal $\mathrm{Var}(K_{i\neq j})$, el rango efectivo $r_{\mathrm{eff}}$ y el alineamiento centrado $\mathrm{cKTA}$.}
+\label{tab:exp05_geometry_purity}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrr|cc|cc|cc|cc}
+\toprule
+& & & \multicolumn{2}{c|}{\textbf{Pureza $\overline{\mathrm{Tr}(\rho^2)}$}} & \multicolumn{2}{c|}{$\mathbf{Var(K_{i\neq j})}$} & \multicolumn{2}{c|}{\textbf{Rango $\mathbf{r_{\mathrm{eff}}}$}} & \multicolumn{2}{c}{\textbf{cKTA}} \\
+\cmidrule(lr){4-5} \cmidrule(lr){6-7} \cmidrule(lr){8-9} \cmidrule(lr){10-11}
+\textbf{Arquitectura} & $\mathbf{d_{\mathrm{tr}}}$ & $\mathbf{n_{\mathrm{CX}}}$ & $\mathbf{\lambda=1.0}$ & $\mathbf{\lambda=3.0}$ & $\mathbf{\lambda=0.0}$ & $\mathbf{\lambda=3.0}$ & $\mathbf{\lambda=0.0}$ & $\mathbf{\lambda=3.0}$ & $\mathbf{\lambda=0.0}$ & $\mathbf{\lambda=3.0}$ \\
+\midrule
+\multicolumn{11}{l}{\textit{Projected Quantum Kernel (PQK)}} \\
+\texttt{GA-PQK Pareto-2D Knee} & 5 & 6 & $0.8665$ & $0.6546$ & $2.87\times 10^{-2}$ & $3.05\times 10^{-2}$ & $6.52$ & $7.76$ & $\mathbf{0.2948}$ & $\mathbf{0.2850}$ \\
+\texttt{GA-PQK Pareto-3D Shallow} & 1 & 0 & $\mathbf{0.9903}$ & $\mathbf{0.9709}$ & $3.47\times 10^{-2}$ & $3.72\times 10^{-2}$ & $3.87$ & $4.65$ & $0.2795$ & $0.2731$ \\
+\texttt{GA-PQK Pareto-3D Knee} & 2 & 0 & $0.9833$ & $0.9505$ & $2.92\times 10^{-2}$ & $3.15\times 10^{-2}$ & $4.17$ & $5.10$ & $0.2803$ & $0.2732$ \\
+\texttt{GA-PQK Single-Obj Best} & 8 & 7 & $0.7733$ & $0.4721$ & $4.11\times 10^{-2}$ & $4.22\times 10^{-2}$ & $4.96$ & $6.22$ & $0.2806$ & $0.2607$ \\
+\texttt{Fixed-PQK Z-Map} ($r=1$) & 3 & 0 & $0.9621$ & $0.8926$ & $7.86\times 10^{-3}$ & $7.93\times 10^{-3}$ & $108.69$ & $107.17$ & $0.1137$ & $0.0746$ \\
+\texttt{Fixed-PQK EffSU2} ($r=2$) & 15 & 14 & $0.4937$ & $0.1319$ & $3.15\times 10^{-2}$ & $3.63\times 10^{-2}$ & $52.79$ & $44.73$ & $0.1414$ & $0.1773$ \\
+\texttt{Fixed-PQK ZZ-Lin} ($r=3$) & 42 & 42 & $0.1976$ & $0.0228$ & $1.30\times 10^{-2}$ & $1.73\times 10^{-2}$ & $104.56$ & $59.63$ & $0.0357$ & $0.0347$ \\
+\midrule
+\multicolumn{11}{l}{\textit{Fidelity Quantum Kernel (FQK)}} \\
+\texttt{GA-FQK Pareto-3D Max-Perf} & 6 & 3 & $0.8995$ & $0.7344$ & $5.41\times 10^{-2}$ & $2.59\times 10^{-2}$ & $14.69$ & $16.48$ & $\mathbf{0.2064}$ & $\mathbf{0.2135}$ \\
+\texttt{GA-FQK Pareto-3D Knee} & 3 & 0 & $0.9811$ & $0.9441$ & $3.37\times 10^{-2}$ & $2.20\times 10^{-2}$ & $33.59$ & $49.68$ & $0.1667$ & $0.1574$ \\
+\texttt{GA-FQK Pareto-2D Shallow} & 1 & 0 & $\mathbf{0.9891}$ & $\mathbf{0.9673}$ & $3.98\times 10^{-2}$ & $2.89\times 10^{-2}$ & $26.09$ & $38.98$ & $0.1914$ & $0.1748$ \\
+\texttt{GA-FQK Single-Obj Best} & 7 & 4 & $0.8755$ & $0.6727$ & $5.36\times 10^{-2}$ & $2.13\times 10^{-2}$ & $14.92$ & $16.88$ & $0.1907$ & $0.2130$ \\
+\texttt{Fixed-FQK Z-Map} ($r=1$) & 3 & 0 & $0.9621$ & $0.8926$ & $7.21\times 10^{-4}$ & $7.19\times 10^{-4}$ & $348.81$ & $338.60$ & $0.0701$ & $0.0631$ \\
+\texttt{Fixed-FQK EffSU2} ($r=2$) & 15 & 14 & $0.4937$ & $0.1319$ & $2.68\times 10^{-4}$ & $8.00\times 10^{-6}$ & $378.45$ & $347.57$ & $0.0671$ & $0.0987$ \\
+\texttt{Fixed-FQK ZZ-Lin} ($r=3$) & 42 & 42 & $0.1976$ & $0.0228$ & $1.88\times 10^{-4}$ & $\mathbf{3.00\times 10^{-6}}$ & $384.88$ & $94.75$ & $0.0508$ & $0.0439$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}

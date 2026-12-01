@@ -4,4 +4,104 @@
 \section{Resiliencia frente a Ruido NISQ y Validación en Hardware Cuántico}
 \label{sec:resiliencia_nisq}
 
-\textit{[Pendiente de resultados de los Experimentos 5 y 6: curvas de degradación y retención de precisión bajo despolarización, relajación térmica $T_1/T_2$ y errores coherentes de rotación, más validación del circuito evolucionado congelado en procesador cuántico de IBM / FakeBackend calibrado.]}
+El Experimento~5 evalúa la resiliencia física de los circuitos evolucionados congelados del Experimento~4 (22 roles correspondientes a 15 arquitecturas únicas cargadas desde el manifiesto oficial en formato \texttt{.qpy}, junto con cuatro \textit{ansätze} fijos representativos del Experimento~3 y el control clásico SVM RBF inmune al ruido) sobre el conjunto sellado \texttt{holdout\_10k} ($10\,000$ eventos, $N_{\mathrm{train}} = 1\,000$, cinco semillas). La corrida oficial completa se ejecutó en un servidor de $128$ hilos lógicos y $251.55\,\mathrm{GB}$ de RAM ($64$ trabajadores paralelos con límite de memoria y hilos BLAS fijados a uno) en $27\,618.85\,\mathrm{s}$ ($\approx 7.67\,\mathrm{h}$), con verificación criptográfica SHA-256 íntegra. Previo al análisis de desempeño, la auditoría diagnóstica ($N = 100$) confirmó una concordancia prácticamente exacta entre el FQK de Hilbert--Schmidt (\textit{SWAP-test}) y la formulación adjunta \textit{compute--uncompute} incluso bajo ruido severo ($\lambda = 3.0$): $\rho_s = 0.9998$ en \texttt{GA-FQK Pareto-3D Knee}, $\rho_s = 0.9995$ en \texttt{GA-FQK Single-Obj Best} y $\rho_s = 0.9918$ en \texttt{Fixed-FQK ZZ-Lin} ($r=1$).
+
+\subsection{Ablación Mecanística: Dominancia del Error Coherente y Colapso de Pureza}
+\label{subsec:exp05_mecanistica}
+
+La Tabla~\ref{tab:exp05_mechanistic} y la Figura~\ref{fig:exp05_mechanistic} resumen la respuesta independiente de cada familia arquitectónica frente a la despolarización en compuertas, la relajación térmica $T_1/T_2$ y los errores coherentes de rotación. El barrido mecanístico descubre una asimetría física fundamental entre la pérdida de pureza del estado cuántico y la degradación efectiva de la frontera de decisión en el límite sin ruido de muestreo:
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{fig01_mechanistic_noise_curves.pdf}
+    \caption{Barridos mecanísticos independientes sobre \texttt{holdout\_10k} (5 semillas) para despolarización en compuertas ($p_{2q}$), relajación térmica ($T_1/T_2$ con decoherencia \textit{idle} por capa) y errores coherentes de rotación multiplicativos ($\delta_{\mathrm{rel}}$) y aditivos ($\delta_{\mathrm{add}}$), contrastando reentrenamiento ruidoso frente a deriva posterior a la calibración (\textit{Ideal-Train $\to$ Noisy-Test}).}
+    \label{fig:exp05_mechanistic}
+\end{figure}
+
+\begin{enumerate}
+    \item \textbf{Colapso exponencial de pureza bajo canales incoherentes:} la pureza media del estado cuántico $\overline{\mathrm{Tr}(\rho^2)}$ decae casi determinísticamente con la profundidad y el conteo de compuertas entrelazantes. En los regímenes severos ($p_{2q} = 0.10$ y $T_1/T_2 = 10/8\,\mu\mathrm{s}$), los circuitos compactos de Pareto-3D retienen entre $90.5\%$ y $98.3\%$ de pureza (\texttt{GA-PQK Pareto-3D Shallow}: $0.9231$ y $0.9834$; \texttt{GA-FQK Pareto-3D Knee}: $0.9052$ y $0.9154$), mientras que \texttt{GA-PQK Single-Obj Best} ($d_{\mathrm{tr}}=8, n_{\mathrm{CX}}=7$) cae a $29.5\%$ y $29.2\%$, y los circuitos fijos profundos se precipitan hacia el estado máximamente mezclado (\texttt{EffSU2} $r=2$: $5.7\%$ y $3.8\%$; \texttt{ZZ-Lin} $r=3$: $0.67\%$ y $1.40\%$).
+    \item \textbf{Compensación clásica sin \textit{shot noise} y paradoja de regularización:} cuando se evalúan valores esperados exactos con reentrenamiento del SVM sobre el kernel ruidoso, la sintonización de $(C,\gamma)$ absorbe gran parte de la contracción isotrópica inducida por despolarización y $T_1/T_2$ puros ($\lvert\Delta\mathrm{AUC}\rvert \le 0.0023$ en los circuitos evolucionados). En los \textit{ansätze} fijos que ya estaban colapsados por concentración del kernel en el Experimento~3, el ruido incoherente atenúa correlaciones de alto orden y produce una regularización parcial paradójica (\texttt{Fixed-FQK ZZ-Lin} $r=3$ asciende de $0.5817$ a $0.6097$ en despolarización y a $0.6511$ en $T_1/T_2$; \texttt{Fixed-PQK EffSU2} $r=2$ pasa de $0.7437$ a $0.7786$). Sin embargo, como demuestra la Subsección~\ref{subsec:exp05_geometria}, esta aparente mejora es un artefacto del límite de infinitos \textit{shots} que queda sepultado bajo el ruido de muestreo en hardware real.
+    \item \textbf{El error coherente de rotación es el mecanismo más destructivo para la clasificación:} a diferencia de los canales estocásticos, la descalibración sistemática de pulsos distorsiona unitariamente la geometría del mapa de características y degrada directamente la frontera de decisión, especialmente bajo deriva sin reentrenar (\textit{Ideal-Train $\to$ Noisy-Test}). En $\delta_{\mathrm{rel}} = 0.30$, \texttt{Fixed-PQK Z-Map} ($r=1$) —pese a tener $d_{\mathrm{tr}}=3$ y $n_{\mathrm{CX}}=0$— acumula $24$ rotaciones y se desploma $-0.1977$ ROC-AUC en deriva ($-0.1221$ incluso reentrenando), mientras \texttt{GA-FQK Single-Obj Best} ($18$ rotaciones) pierde $-0.1137$. Por el contrario, los circuitos evolucionados de Pareto ($8\text{--}12$ rotaciones) limitan la caída a $-0.0069\text{--}-0.0378$ en deriva y apenas $-0.0022\text{--}-0.0058$ tras reentrenar. Así, la presión multiobjetivo no solo minimiza profundidad y entrelazamiento, sino que poda rotaciones redundantes responsables de la sensibilidad a errores coherentes.
+\end{enumerate}
+
+\input{tables/tab_exp05_mechanistic_sweeps}
+
+\subsection{Estrés NISQ Compuesto, Puntos de Cruce y Crítica al Ruido de Lectura}
+\label{subsec:exp05_compuesto}
+
+Al activar simultáneamente los tres mecanismos físicos a lo largo del perfil compuesto $\lambda \in [0.0, 3.0]$ (Tabla~\ref{tab:exp05_combined_nisq} y Figura~\ref{fig:exp05_combined}), emerge la superioridad operativa de la optimización multiobjetivo frente tanto al GA monoobjetivo como a los \textit{ansätze} fijos:
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{fig02_combined_nisq_crossover.pdf}
+    \caption{Curvas de desempeño en \texttt{holdout\_10k} (5 semillas) bajo estrés NISQ compuesto realista ($\lambda \in [0, 3.0]$, con referencia horizontal SVM RBF clásico) y contraste con el puente de ruido de lectura simétrico ($\epsilon \in [0, 0.50]$) al estilo de Nguyen \textit{et al.}~\cite{nguyen2026}. Se destacan los cruces (\textit{crossovers}) donde los circuitos compactos de Pareto rebasan al diseño monoobjetivo.}
+    \label{fig:exp05_combined}
+\end{figure}
+
+\begin{itemize}
+    \item \textbf{Cuatro cruces genuinos (\textit{overtakes}) en PQK:} en el límite ideal ($\lambda=0$), \texttt{GA-PQK Single-Obj Best} ($d_{\mathrm{tr}}=8, n_{\mathrm{CX}}=7$) iguala estadísticamente al SVM RBF clásico en exactitud ($76.52\%$ frente a $76.92\%$; McNemar $p = 0.525$ en semilla $42$), pero bajo ruido creciente decae $-0.0116$ ROC-AUC ($0.8352 \to 0.8236$) y $-1.06\,\mathrm{pp}$ en exactitud ($76.52\% \to 75.46\%$), perdiendo la paridad estadística frente a RBF desde $\lambda = 2.0$ ($p = 0.0375$) y $\lambda = 3.0$ ($p = 1.34\times 10^{-4}$). En contraste, \texttt{GA-PQK Pareto-3D Shallow} ($d_{\mathrm{tr}}=1, n_{\mathrm{CX}}=0$) resulta prácticamente invariante ($0.8288 \to 0.8281$, $R_{\mathrm{AUC}}(3)=0.9979$; exactitud $76.27\% \to 76.30\%$), \textbf{rebasando a \texttt{Single-Obj Best} desde $\lambda = 0.68$ en exactitud y desde $\lambda = 2.03$ en ROC-AUC}. De forma análoga, \texttt{GA-PQK Pareto-3D Knee} ($d_{\mathrm{tr}}=2, n_{\mathrm{CX}}=0$) lo supera en $\lambda = 2.29$ (AUC) y $\lambda = 2.34$ (exactitud), mientras \texttt{GA-PQK Pareto-2D Knee} ($d_{\mathrm{tr}}=5, n_{\mathrm{CX}}=6$) conserva el liderazgo absoluto en ROC-AUC en toda la curva ($0.8355 \to 0.8314$, $+0.0078$ sobre \texttt{Single-Obj} en $\lambda=3.0$).
+    \item \textbf{Dominancia sostenida de Pareto-3D en FQK:} \texttt{GA-FQK Pareto-3D Max-Perf} ($d_{\mathrm{tr}}=6, n_{\mathrm{CX}}=3$) lidera en ROC-AUC a lo largo de todo el intervalo ($0.8310 \to 0.8286$, $\Delta = -0.0024$; McNemar $p = 5.41\times 10^{-5}$ frente a \texttt{Single-Obj} en $\lambda=3.0$), mientras \texttt{GA-FQK Pareto-3D Knee} ($d_{\mathrm{tr}}=3, n_{\mathrm{CX}}=0$) mantiene una curva esencialmente plana ($0.8247 \to 0.8240$, exactitud $76.08\%$ constante) ampliando su ventaja sobre \texttt{Single-Obj} ($74.70\%$) hasta $+1.95\,\mathrm{pp}$ en la semilla de prueba pareada ($p = 8.34\times 10^{-10}$). Por su parte, el mejor \textit{ansatz} fijo del Experimento~3 (\texttt{ZFeatureMap}, $r=1$) cae $-0.0454$ ROC-AUC en FQK y $-0.0506$ en PQK ($-4.71$ y $-4.46\,\mathrm{pp}$ en exactitud).
+    \item \textbf{Insuficiencia del ruido de lectura como modelo NISQ:} el puente de lectura simétrico reproduce la meseta aparente reportada por Nguyen \textit{et al.}~\cite{nguyen2026} hasta $\epsilon = 0.40$ ($\lvert\Delta\mathrm{AUC}\rvert \le 0.005$ en los circuitos evolucionados y $0.0000$ en FQK fijo, seguido de colapso abrupto a azar $0.5000$ en $\epsilon=0.50$). Esto evidencia empíricamente que el ruido de lectura es \textbf{topológicamente ciego} a la profundidad, al entrelazamiento y al conteo de rotaciones, ocultando la vulnerabilidad física real que exponen los canales internos.
+\end{itemize}
+
+\input{tables/tab_exp05_combined_nisq}
+
+\subsection{Índices de Retención, Correlaciones Estructurales y Diagnóstico del Efecto Piso}
+\label{subsec:exp05_correlaciones}
+
+La Figura~\ref{fig:exp05_retention} integra la cuantificación de retención relativa ($\mathrm{AURC}_{\mathrm{AUC}}$ y $R_{\mathrm{AUC}}$) con las correlaciones estructurales respecto a la complejidad transpilada. El análisis estadístico saca a la luz una cautela metodológica importante para la evaluación de resiliencia en QML: cuando se agregan indiscriminadamente modelos colapsados ($\mathrm{AUC}_0 < 0.60$, como \texttt{ZZ-Lin} $r=3$), el denominador reducido $\mathrm{AUC}_0 - 0.5 \approx 0.08$ de la Ecuación~\eqref{eq:retention_index} amplifica cualquier regularización marginal por encima de la unidad ($R_{\mathrm{AUC}} = 1.14\text{--}1.24$, $\mathrm{AURC} = 1.17\text{--}1.19$), contaminando la correlación global de Spearman en el canal compuesto ($\rho_s = -0.114, p = 0.614$ sobre los 22 modelos) y produciendo regresiones lineales espurias si no se estratifica por competencia predictiva (Figura~\ref{fig:exp05_retention}a).
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{fig03_retention_and_structural_correlation.pdf}
+    \caption{Auditoría de resiliencia y correlaciones estructurales (circuitos deduplicados): (a) índices $\mathrm{AURC}_{\mathrm{AUC}}$ y $R_{\mathrm{AUC}}(\lambda=1.0)$ bajo NISQ compuesto aislando la zona de artefacto de piso ($\mathrm{AUC}_0 < 0.70$); (b) pérdida de pureza física $1-\overline{\mathrm{Tr}(\rho^2)}$ en $\lambda=3.0$ frente a la profundidad transpilada $d_{\mathrm{tr}}$; (c) degradación bajo deriva coherente multiplicativa ($1-\mathrm{AURC}_{\delta_{\mathrm{rel}}}$) frente a $d_{\mathrm{tr}}$.}
+    \label{fig:exp05_retention}
+\end{figure}
+
+Al separar este artefacto de piso mediante observables físicas directas y canales sensibles a calibración, las leyes de escalamiento estructural resultan inequívocas:
+\begin{itemize}
+    \item \textbf{Pérdida de pureza física (Figura~\ref{fig:exp05_retention}b):} sobre las arquitecturas únicas en $\lambda = 3.0$, $1 - \overline{\mathrm{Tr}(\rho^2)}$ correlaciona de forma prácticamente monótona con $d_{\mathrm{tr}}$ ($\rho_s = +0.9743, p = 1.91\times 10^{-12}$), $n_{\mathrm{CX}}$ ($\rho_s = +0.9424, p = 1.64\times 10^{-9}$) y $n_{\mathrm{rot}}$ ($\rho_s = +0.9136, p = 4.68\times 10^{-8}$); sobre los 22 roles en $\lambda=1.0$ alcanza $\rho_s = +0.9854$ ($p = 7.26\times 10^{-17}$).
+    \item \textbf{Deriva coherente de calibración (Figura~\ref{fig:exp05_retention}c):} la degradación ($1 - \mathrm{AURC}$) crece sistemáticamente con la complejidad del circuito tanto en deriva multiplicativa ($\rho_s = +0.6854, p = 4.3\times 10^{-4}$; Pearson $r = +0.9382$ frente a $d_{\mathrm{tr}}$ sobre los 22 roles) como en deriva aditiva ($\rho_s = +0.7221$ frente a $d_{\mathrm{tr}}$ y $\rho_s = +0.7582, p = 4.3\times 10^{-5}$ frente a $n_{\mathrm{CX}}$, llegando a $\rho_s = +0.8817$ dentro de FQK).
+    \item \textbf{Circuitos evolucionados competentes ($n=14$, $\mathrm{AUC}_0 > 0.82$):} dentro del frente competente en el canal compuesto, la caída $\Delta\mathrm{AUC}(\lambda=3.0)$ correlaciona negativamente con $d_{\mathrm{tr}}$ ($\rho_s = -0.530, p = 0.051$) y $n_{\mathrm{CX}}$ ($\rho_s = -0.472$), confirmando que la compresión de Pareto reduce la vulnerabilidad real sin sacrificar desempeño absoluto.
+\end{itemize}
+
+\subsection{Geometría del Kernel bajo Ruido e Implicaciones para \textit{Shots} Finitos}
+\label{subsec:exp05_geometria}
+
+La Tabla~\ref{tab:exp05_geometry_purity} y la Figura~\ref{fig:exp05_geometry} explican el mecanismo geométrico detrás de la resiliencia observada sobre $N_{\mathrm{diag}} = 400$ muestras ordenadas por clase. En FQK, el ruido compuesto contrae severamente la varianza fuera de diagonal de los \textit{ansätze} fijos profundos hasta niveles inresolubles en hardware real: en $\lambda = 3.0$, \texttt{Fixed-FQK EffSU2} ($r=2$) cae a $\mathrm{Var}(K_{i\neq j}) = 8.0\times 10^{-6}$ y \texttt{Fixed-FQK ZZ-Lin} ($r=3$) a $3.0\times 10^{-6}$ con pureza de $2.28\%$. Dado que en un procesador cuántico real el error estadístico de estimación con $N_{\mathrm{shots}} \sim 10^3\text{--}10^4$ introduce un piso de ruido $\sim 1/\sqrt{N_{\mathrm{shots}}} \approx 10^{-2}$, la señal de estos mapas fijos queda completamente sepultada por el muestreo finito.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{fig04_noise_induced_kernel_collapse.pdf}
+    \caption{Diagnóstico físico y geométrico sobre $N_{\mathrm{diag}} = 400$ eventos bajo estrés NISQ compuesto ($\lambda \in [0, 3.0]$): decaimiento de la pureza media $\overline{\mathrm{Tr}(\rho^2)}$, contracción de la varianza fuera de diagonal $\mathrm{Var}(K_{i\neq j})$ (escala logarítmica), rango efectivo espectral $r_{\mathrm{eff}}$ y alineamiento centrado $\mathrm{cKTA}$.}
+    \label{fig:exp05_geometry}
+\end{figure}
+
+En marcado contraste, los circuitos compactos evolucionados mediante Pareto preservan una geometría de kernel altamente resoluble incluso en $\lambda = 3.0$: en FQK mantienen $\mathrm{Var}(K_{i\neq j}) \in [2.20\times 10^{-2}, 5.14\times 10^{-2}]$ (más de $7\,000\times$ superior a \texttt{ZZ-Lin} $r=3$), $r_{\mathrm{eff}}$ contenido ($15.6\text{--}49.7$ frente a $338.6\text{--}347.6$ en los fijos) y $\mathrm{cKTA}$ entre $0.157$ y $0.214$; en PQK conservan $\mathrm{Var}(K_{i\neq j}) \in [3.05\times 10^{-2}, 3.72\times 10^{-2}]$, rango compacto ($4.65\text{--}7.76$) y el mayor alineamiento del estudio ($\mathrm{cKTA} = 0.273\text{--}0.285$ frente a $0.035\text{--}0.075$ en \texttt{ZZ-Lin} y \texttt{Z-Map}). De manera adicional, PQK exhibe una ventaja estructural intrínseca frente a FQK bajo ruido: al proyectar sobre observables locales de un qubit, su varianza del kernel no se colapsa exponencialmente con la pérdida de pureza global.
+
+\input{tables/tab_exp05_kernel_geometry_purity}
+
+\subsection{Ablación \textit{Noise-Aware GA} frente a Pareto Ideal: Resiliencia y Costo Computacional}
+\label{subsec:exp05_noise_aware}
+
+La Tabla~\ref{tab:exp05_noise_aware_ablation} y la Figura~\ref{fig:exp05_noise_aware} evalúan si evolucionar directamente bajo el canal físico nominal ($\lambda = 1.0$) supera a la compresión de Pareto realizada en simulación ideal (Experimento~4), separando estrictamente el eje \textit{offline} de búsqueda arquitectónica del eje \textit{online} de entrenamiento e inferencia secuencial sin contención. Los resultados arrojan dos conclusiones contundentes:
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{fig05_noise_aware_ga_vs_pareto.pdf}
+    \caption{Ablación \textit{Noise-Aware GA} ($\lambda=1.0$, 5 semillas, $P=24, G=100$) frente a los circuitos evolucionados sin ruido en el Experimento~4: trayectorias evolutivas de complejidad ($d_{\mathrm{tr}}, n_{\mathrm{CX}}$), curvas de resiliencia en \texttt{holdout\_10k} sobre $\lambda \in [0, 3.0]$ y comparación de costo computacional \textit{offline} por corrida y por evaluación.}
+    \label{fig:exp05_noise_aware}
+\end{figure}
+
+\begin{enumerate}
+    \item \textbf{El ruido físico por sí solo no auto-regulariza la profundidad en modo monoobjetivo:} contrariamente a la intuición de que entrenar bajo ruido induce parsimonia orgánica, \texttt{NA-FQK Noise-Aware Single} convergió a $d_{\mathrm{tr}} = 11, n_{\mathrm{CX}} = 8, n_{\mathrm{rot}} = 22$ (más profundo que \texttt{GA-FQK Single-Obj Best} ideal, $d_{\mathrm{tr}}=7, n_{\mathrm{CX}}=4$, con pureza cayendo a $45.6\%$ en $\lambda=3.0$) y \texttt{NA-PQK Noise-Aware Single} a $d_{\mathrm{tr}} = 12, n_{\mathrm{CX}} = 4, n_{\mathrm{rot}} = 20$ (pureza $60.4\%$). Únicamente cuando se impone presión explícita multiobjetivo 3D (\texttt{Pareto-3D}) el algoritmo comprime sistemáticamente hacia circuitos de $d_{\mathrm{tr}} \in \{1, 2, 3\}$ y $n_{\mathrm{CX}} = 0$ que retienen $>93\%$ de pureza bajo ruido severo.
+    \item \textbf{Paridad de resiliencia a una fracción ínfima del costo computacional:} en PQK, \texttt{GA-PQK Pareto-2D Knee} (ideal, Exp.~4) supera a \texttt{NA-PQK Noise-Aware Single} en $\lambda=0$ y $\lambda=1.0$ ($0.8344$ frente a $0.8336$) y solo cede $-0.0015$ AUC en $\lambda=3.0$, mientras \texttt{GA-PQK Pareto-3D Shallow} iguala exactamente a \texttt{NA-PQK Noise-Aware Pareto-3D} en $\lambda \in \{0.0, 1.0\}$ ($0.8288$ / $0.8285$, exactitud $76.30\%$) y conserva $+0.04\,\mathrm{pp}$ de ventaja en $\lambda=3.0$. En FQK, \texttt{GA-FQK Pareto-3D Max-Perf} (ideal) supera en ROC-AUC a ambos regímenes \textit{Noise-Aware} a lo largo de toda la curva ($0.8304$ frente a $0.8273/0.8267$ en $\lambda=1.0$; $0.8286$ frente a $0.8267/0.8260$ en $\lambda=3.0$) y \texttt{GA-FQK Pareto-3D Knee} mantiene la mayor exactitud ($76.08\%$ frente a $75.82\%/75.64\%$). Sin embargo, la evolución \textit{Noise-Aware} requirió entre $4\,996.6\,\mathrm{s}$ y $11\,937.6\,\mathrm{s}$ por corrida ($163\,579\,\mathrm{s}$ CPU-equivalentes en el subgrupo), es decir, \textbf{$72.2\times\text{--}164.0\times$ más tiempo por corrida y $240.7\times\text{--}546.8\times$ más costo normalizado por evaluación} que la optimización Pareto-3D ideal del Experimento~4 ($69.2\text{--}72.8\,\mathrm{s}$ por corrida).
+    \item \textbf{Ahorro \textit{online} secuencial bajo simulación ruidosa:} en el pase limpio de un solo hilo sobre \texttt{holdout\_10k} en $\lambda = 1.0$ (Tabla~\ref{tab:exp05_noise_aware_ablation}), la compresión de Pareto reduce drásticamente el tiempo de evaluación ruidosa: \texttt{GA-PQK Pareto-3D Shallow} ($17.80\,\mathrm{s}$) es $8.0\times$ más rápido que \texttt{GA-PQK Single-Obj Best} ($142.25\,\mathrm{s}$), $11.2\times$ más rápido que \texttt{NA-PQK Noise-Aware Single} ($199.55\,\mathrm{s}$) y $41.0\times$ más rápido que \texttt{Fixed-PQK ZZ-Lin} ($r=3$, $729.50\,\mathrm{s}$). En FQK, \texttt{GA-FQK Pareto-3D Knee} ($83.76\,\mathrm{s}$) acelera $2.2\times$ frente a \texttt{Single-Obj} ($182.10\,\mathrm{s}$) y $9.2\times$ frente a \texttt{ZZ-Lin} ($r=3$, $768.77\,\mathrm{s}$). En conjunto, estos hallazgos validan la hipótesis central del estudio: \textbf{la optimización multiobjetivo por Frente de Pareto en simulación ideal rápida constituye la estrategia más eficiente y escalable de resiliencia algorítmica para QSVM en la era NISQ}.
+\end{enumerate}
+
+\input{tables/tab_exp05_noise_aware_ablation}
+
+\subsection{Validación en Hardware Cuántico Calibrado (Experimento~6)}
+\label{subsec:exp06_hardware}
+
+\textit{[Subapartado reservado para el Experimento 6: ejecución de los circuitos congelados representativos del Frente de Pareto y líneas base bajo muestreo finito (\textit{shots}) en perfiles de calibración reales de procesadores superconductores de IBM / \texttt{FakeBackend} y validación en QPU real.]}

@@ -1,0 +1,34 @@
+\begin{table}[htbp]
+\centering
+\caption{Ablación mecanística independiente sobre los tres canales físicos de ruido NISQ en \texttt{holdout\_10k} ($N_{\mathrm{train}} = 1\,000$, media sobre 5 semillas, escalador \texttt{quantile\_uniform\_0\_pi}). Para cada arquitectura representativa se reportan complejidad nativa ($d_{\mathrm{tr}}, n_{\mathrm{CX}}, n_{\mathrm{rot}}$), ROC-AUC ideal ($\mathrm{AUC}_0$), variación $\Delta\mathrm{AUC}$ y pureza final $\overline{\mathrm{Tr}(\rho^2)}$ bajo despolarización severa ($p_{2q}=0.10$) y relajación térmica extrema ($T_1/T_2 = 10/8\,\mu\mathrm{s}$), así como $\Delta\mathrm{AUC}$ bajo error coherente multiplicativo ($\delta_{\mathrm{rel}} = 0.30$, con y sin reentrenamiento clásico) y deriva aditiva ($\delta_{\mathrm{add}} = 0.30\,\mathrm{rad}$, sin reentrenar).}
+\label{tab:exp05_mechanistic}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrrr|r|rr|rr|rrr}
+\toprule
+& & & & & \multicolumn{2}{c|}{\textbf{Despol. ($p_{2q}=0.10$)}} & \multicolumn{2}{c|}{\textbf{Térmico ($10/8\,\mu\mathrm{s}$)}} & \multicolumn{3}{c}{\textbf{Error Coherente ($\delta = 0.30$)}} \\
+\cmidrule(lr){6-7} \cmidrule(lr){8-9} \cmidrule(lr){10-12}
+\textbf{Arquitectura (Núcleo)} & $\mathbf{d_{\mathrm{tr}}}$ & $\mathbf{n_{\mathrm{CX}}}$ & $\mathbf{n_{\mathrm{rot}}}$ & $\mathbf{AUC_0}$ & $\boldsymbol{\Delta\mathrm{AUC}}$ & \textbf{Pureza} & $\boldsymbol{\Delta\mathrm{AUC}}$ & \textbf{Pureza} & \textbf{Mult. (Retr.)} & \textbf{Mult. (Deriva)} & \textbf{Adit. (Deriva)} \\
+\midrule
+\multicolumn{12}{l}{\textit{Projected Quantum Kernel (PQK)}} \\
+\texttt{GA-PQK Pareto-2D Knee} & 5 & 6 & 10 & $\mathbf{0.8355}$ & $+0.0000$ & $0.3670$ & $-0.0000$ & $0.6653$ & $-0.0118$ & $-0.0312$ & $-0.0081$ \\
+\texttt{GA-PQK Pareto-3D Shallow} & 1 & 0 & 8 & $0.8288$ & $-0.0000$ & $\mathbf{0.9231}$ & $+0.0000$ & $\mathbf{0.9834}$ & $\mathbf{-0.0022}$ & $-0.0328$ & $-0.0043$ \\
+\texttt{GA-PQK Pareto-3D Knee} & 2 & 0 & 12 & $0.8287$ & $+0.0000$ & $0.8873$ & $-0.0022$ & $0.9540$ & $-0.0040$ & $\mathbf{-0.0069}$ & $\mathbf{+0.0009}$ \\
+\texttt{GA-PQK Single-Obj Best} & 8 & 7 & 14 & $0.8352$ & $-0.0006$ & $0.2954$ & $-0.0023$ & $0.2919$ & $-0.0244$ & $-0.0357$ & $-0.0018$ \\
+\texttt{Fixed-PQK Z-Map} ($r=1$) & 3 & 0 & 24 & $0.8098$ & $-0.0018$ & $0.7885$ & $-0.0017$ & $0.8620$ & $-0.1221$ & $-0.1977$ & $-0.0049$ \\
+\texttt{Fixed-PQK EffSU2} ($r=2$) & 15 & 14 & 48 & $0.7437$ & $+0.0053$ & $0.0565$ & $+0.0349$ & $0.0384$ & $-0.0033$ & $-0.0817$ & $-0.0207$ \\
+\texttt{Fixed-PQK ZZ-Lin} ($r=1$) & 24 & 14 & 31 & $0.6415$ & $+0.0035$ & $0.0904$ & $+0.0025$ & $0.0435$ & $-0.0422$ & $-0.1585$ & $-0.0513$ \\
+\texttt{Fixed-PQK ZZ-Lin} ($r=3$) & 42 & 42 & 93 & $0.5761$ & $+0.0230$ & $0.0067$ & $+0.0410$ & $0.0140$ & $-0.0035$ & $-0.0478$ & $-0.0992$ \\
+\midrule
+\multicolumn{12}{l}{\textit{Fidelity Quantum Kernel (FQK)}} \\
+\texttt{GA-FQK Pareto-3D Max-Perf} & 6 & 3 & 14 & $\mathbf{0.8310}$ & $+0.0000$ & $0.5548$ & $+0.0003$ & $0.6411$ & $-0.0058$ & $\mathbf{-0.0344}$ & $-0.0120$ \\
+\texttt{GA-FQK Pareto-3D Knee} & 3 & 0 & 10 & $0.8247$ & $+0.0007$ & $0.9052$ & $+0.0006$ & $0.9154$ & $\mathbf{-0.0025}$ & $-0.0378$ & $\mathbf{-0.0087}$ \\
+\texttt{GA-FQK Pareto-2D Shallow} & 1 & 0 & 8 & $0.8260$ & $+0.0001$ & $\mathbf{0.9231}$ & $+0.0001$ & $\mathbf{0.9725}$ & $-0.0044$ & $-0.0478$ & $-0.0105$ \\
+\texttt{GA-FQK Single-Obj Best} & 7 & 4 & 18 & $0.8245$ & $+0.0005$ & $0.4522$ & $+0.0012$ & $0.6119$ & $-0.0141$ & $-0.1137$ & $-0.0237$ \\
+\texttt{Fixed-FQK Z-Map} ($r=1$) & 3 & 0 & 24 & $0.7946$ & $+0.0020$ & $0.7885$ & $+0.0013$ & $0.8620$ & $-0.1116$ & $-0.1617$ & $-0.0008$ \\
+\texttt{Fixed-FQK EffSU2} ($r=2$) & 15 & 14 & 48 & $0.7965$ & $+0.0075$ & $0.0565$ & $+0.0038$ & $0.0384$ & $-0.0325$ & $-0.0749$ & $-0.0206$ \\
+\texttt{Fixed-FQK ZZ-Lin} ($r=1$) & 24 & 14 & 31 & $0.6738$ & $+0.0115$ & $0.0904$ & $+0.0111$ & $0.0435$ & $-0.0482$ & $-0.1711$ & $-0.0257$ \\
+\texttt{Fixed-FQK ZZ-Lin} ($r=3$) & 42 & 42 & 93 & $0.5817$ & $+0.0280$ & $0.0067$ & $+0.0694$ & $0.0140$ & $-0.0128$ & $-0.0532$ & $-0.1075$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
