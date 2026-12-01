@@ -1,0 +1,25 @@
+\begin{table}[htbp]
+\centering
+\caption{Auditoría de transpilación nativa (\texttt{optimization\_level=3}) sobre topología \textit{heavy-hex} para procesadores IBM Eagle~r3 (\texttt{FakeSherbrooke}, puerta nativa \texttt{ECR}, $\overline{T}_2=272.3\,\mu\text{s}$), IBM Heron (\texttt{FakeFez}, \texttt{CZ}, $\overline{T}_2=137.5\,\mu\text{s}$) y ejecución real en \texttt{ibm\_fez} (Heron~r2, Qiskit~2.6.2, $\overline{T}_2=149.4\,\mu\text{s}$). Se reportan profundidad lógica ($d_{\mathrm{log}}$), $n_{\mathrm{CX}}$ lógico, profundidad nativa ($d_{\mathrm{nat}}$), puertas de dos qubits nativas ($n_{2q}$), sobrecosto de enrutamiento ($\Delta_{\mathrm{SWAP}}=n_{2q}-n_{\mathrm{CX}}$) y duración física estimada ($\tau$ y $\tau/\overline{T}_2$).}
+\label{tab:exp06_transpilation}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{llcc|ccc|ccc|cc}
+\toprule
+ & & \multicolumn{2}{c|}{Lógico} & \multicolumn{3}{c|}{Eagle r3 (\texttt{FakeSherbrooke})} & \multicolumn{3}{c|}{Heron (\texttt{FakeFez})} & \multicolumn{2}{c}{\texttt{ibm\_fez} real (Q2.6)} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}\cmidrule(lr){11-12}
+Circuito & Forma & $d_{\mathrm{log}}$ & $n_{\mathrm{CX}}$ & $d_{\mathrm{nat}}$ & $n_{2q}$ ($\Delta$) & $\tau\ [\mu\text{s}]$ (\%$T_2$) & $d_{\mathrm{nat}}$ & $n_{2q}$ ($\Delta$) & $\tau\ [\mu\text{s}]$ (\%$T_2$) & $d_{\mathrm{nat}}$ & $n_{\mathrm{CZ}}$ \\
+\midrule
+\textbf{GA-PQK Pareto-3D Knee} & $U(x)$ & 2 & 0 & \textbf{7} & \textbf{0 (0)} & \textbf{1.36 (0.50\%)} & \textbf{7} & \textbf{0 (0)} & \textbf{1.61 (1.17\%)} & \textbf{6--8} & \textbf{0} \\
+GA-PQK Pareto-2D Knee & $U(x)$ & 5 & 6 & 78 & 34 (+28) & 12.74 (4.68\%) & 50 & 34 (+28) & 3.64 (2.64\%) & 53--57 & 37 \\
+GA-PQK Single-Obj Best & $U(x)$ & 8 & 7 & 108 & 32 (+25) & 16.93 (6.22\%) & 64 & 32 (+25) & 4.39 (3.19\%) & 60--69 & 30 \\
+Fixed-PQK ZZ-Lin ($r{=}1$) & $U(x)$ & 24 & 14 & 77 & 14 (0) & 10.13 (3.72\%) & 70 & 14 (0) & 3.33 (2.42\%) & 70 & 14 \\
+\midrule
+\textbf{GA-FQK Pareto-3D Knee} & $U^\dagger U$ & 6 & 0 & \textbf{15} & \textbf{0 (0)} & \textbf{1.47 (0.54\%)} & \textbf{15} & \textbf{0 (0)} & \textbf{1.66 (1.20\%)} & \textbf{15} & \textbf{0} \\
+GA-FQK Pareto-3D Max-Perf & $U^\dagger U$ & 12 & 6 & 91 & 22 (+16) & 12.27 (4.51\%) & 59 & 22 (+16) & 3.58 (2.60\%) & --- & --- \\
+GA-FQK Single-Obj Best & $U^\dagger U$ & 14 & 8 & 81 & 32 (+24) & 11.14 (4.09\%) & 54 & 30 (+22) & 3.40 (2.47\%) & 54 & 32 \\
+Fixed-FQK ZZ-Lin ($r{=}1$) & $U^\dagger U$ & 48 & 28 & 153 & 28 (0) & 19.08 (7.01\%) & 145 & 28 (0) & 5.10 (3.71\%) & 145 & 28 \\
+Fixed-FQK ZZ-Lin ($r{=}3$) & $U^\dagger U$ & 84 & 84 & 265 & 84 (0) & 30.12 (11.06\%) & 229 & 84 (0) & 7.27 (5.29\%) & --- & --- \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}

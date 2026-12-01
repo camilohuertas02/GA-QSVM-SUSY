@@ -4,4 +4,93 @@
 \section{Validación en Hardware Cuántico Calibrado y QPU Real}
 \label{sec:validacion_hardware}
 
-\textit{[Sección reservada para el Experimento~6: despliegue y validación de los circuitos congelados representativos del Frente de Pareto y líneas base bajo muestreo finito (\textit{shots}), restricciones de conectividad física (\textit{coupling map}) y calibración realista de procesadores superconductores de IBM (\texttt{FakeBackend}) y ejecución en unidad de procesamiento cuántico (QPU) real.]}
+El Experimento~5 (Sección~\ref{sec:resiliencia_nisq}) caracterizó la degradación mecanística de los circuitos evolucionados en el límite asintótico de infinitos disparos y conectividad total (\textit{all-to-all}). Sin embargo, la ejecución en procesadores superconductores contemporáneos~\cite{preskill2018,krantz2019} impone tres restricciones físicas adicionales que alteran cualitativamente el balance entre profundidad y precisión: (i)~la compilación sobre topologías dispersas \textit{heavy-hex} con puertas nativas restringidas, (ii)~la varianza estadística del muestreo finito (\textit{shot noise}) y (iii)~errores residuales no markovianos (como diafonía $ZZ$ y deriva temporal de calibración) ausentes en simuladores estándar. Esta sección presenta los resultados auditados del Experimento~6 (\texttt{exp06-hardware-validation}), combinando transpilación nativa multi-generación, ablación de \textit{shots}, evaluación en gemelos digitales calibrados y ejecución directa de 1{,}848 circuitos en el procesador cuántico real \texttt{ibm\_fez} (IBM Heron~r2, 156 qubits) con un consumo facturado total de 320.0~s (5.33~min).
+
+\subsection{Auditoría de transpilación en topología \textit{heavy-hex}: Eagle~r3 frente a Heron}
+\label{subsec:exp06_transpilacion}
+
+La Tabla~\ref{tab:exp06_transpilation} y la Figura~\ref{fig:exp06_transpilation} contrastan el costo físico tras transpilación (\texttt{optimization\_level=3}) sobre los subgrafos óptimos de 8 qubits en Eagle~r3 (\texttt{FakeSherbrooke}, puerta nativa \texttt{ECR}), Heron (\texttt{FakeFez}, puerta nativa \texttt{CZ}) y la compilación real ejecutada por Qiskit~2.6.2 sobre \texttt{ibm\_fez}.
+
+\input{tables/tab_exp06_transpilation_audit}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig01_hardware_transpilation_overhead.pdf}
+    \caption{Auditoría de transpilación en topología \textit{heavy-hex} (Subgrupo~1): comparación de profundidad nativa, puertas de dos qubits (\texttt{ECR}/\texttt{CZ}), sobrecosto de enrutamiento \texttt{SWAP} y razón duración/coherencia ($\tau/\overline{T}_2$) entre arquitecturas Pareto-3D, Pareto-2D, monoobjetivo y \textit{ansätze} fijos.}
+    \label{fig:exp06_transpilation}
+\end{figure}
+
+El resultado más revelador es la divergencia física entre el frente de Pareto~2D y el frente de Pareto~3D al abandonar la conectividad ideal \textit{all-to-all}:
+\begin{itemize}
+    \item \textbf{Inmunidad topológica de Pareto-3D ($n_{\mathrm{CX}}=0$):} tanto \texttt{ga\_pqk\_pareto3d\_knee} como \texttt{ga\_fqk\_pareto3d\_knee} compilan con \textbf{cero puertas de dos qubits nativas y cero \texttt{SWAP}s} en las tres arquitecturas, manteniendo profundidades nativas de 6--8 en $U(x)$ y 15 en $U^\dagger U$, con duraciones de apenas 1.36--1.76~$\mu$s ($0.50\%\text{--}1.20\%$ de $\overline{T}_2$).
+    \item \textbf{Inflación por enrutamiento en circuitos no locales:} al mapear interacciones no adyacentes sobre cadenas \textit{heavy-hex}, \texttt{ga\_pqk\_pareto2d\_knee} ($n_{\mathrm{CX}}=6$) se expande a 34 puertas 2Q ($\Delta_{\mathrm{SWAP}}=+28$) en \texttt{FakeSherbrooke}/\texttt{FakeFez} y a \textbf{37 puertas \texttt{CZ}} reales en \texttt{ibm\_fez} (profundidad 53--57), superando incluso a \texttt{ga\_pqk\_single\_obj\_best} (30 \texttt{CZ} reales; 32 en \textit{FakeBackends}) y a \texttt{fixed\_pqk\_zz\_linear\_r1} (14 \texttt{CZ}, con $\Delta_{\mathrm{SWAP}}=0$ por ser lineal de origen). De modo análogo, en FQK \textit{compute-uncompute}, \texttt{ga\_fqk\_single\_obj\_best} escala de 8~\texttt{CX} lógicas a 32~\texttt{CZ} reales en \texttt{ibm\_fez}.
+    \item \textbf{Salto generacional de pulsos \texttt{CZ} en Heron:} los pulsos nativos \texttt{CZ} reducen la duración física entre $3.5\times$ y $4.1\times$ respecto a \texttt{ECR} en Eagle~r3 (donde \texttt{fixed\_fqk\_zz\_linear\_r3} alcanza 30.12~$\mu$s, equivalente al $11.06\%$ de $\overline{T}_2$, frente a 7.27~$\mu$s en \texttt{FakeFez}).
+\end{itemize}
+
+\subsection{Ablación de muestreo finito y resolución de la paradoja del límite sin \textit{shots}}
+\label{subsec:exp06_shots}
+
+En la Sección~\ref{sec:resiliencia_nisq} se observó que, en el límite determinista sin \textit{shot noise}, el reentrenamiento clásico del SVM enmascaraba parcialmente el colapso de pureza de los \textit{ansätze} fijos profundos, y se predijo teóricamente que el muestreo finito sepultaría su señal. La Tabla~\ref{tab:exp06_finite_shot} y la Figura~\ref{fig:exp06_finite_shot} confirman empíricamente dicha predicción sobre el perfil calibrado IBM Heron (\texttt{FakeFez}).
+
+\input{tables/tab_exp06_finite_shot_ablation}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig02_finite_shot_curves_and_snr.pdf}
+    \caption{Ablación de muestreo finito $S \in \{64, 256, 1024, 4096, \infty\}$ sobre el perfil calibrado IBM Heron (\texttt{FakeFez}, Subgrupo~2): evolución de ROC-AUC, razón señal-a-ruido de muestreo ($\mathrm{SNR}_{\mathrm{shot}}$) y error relativo de Frobenius para PQK y FQK.}
+    \label{fig:exp06_finite_shot}
+\end{figure}
+
+Tres evidencias cuantitativas cierran definitivamente la paradoja del Experimento~5:
+\begin{enumerate}
+    \item \textbf{Colapso irreversible de FQK fijo bajo \textit{shots} finitos:} en la auditoría geométrica sobre $N=100$ muestras, los circuitos evolucionados \texttt{ga\_fqk\_pareto3d\_max\_perf} y \texttt{ga\_fqk\_pareto3d\_knee} preservan $\mathrm{Var}(K_{i\neq j}) = 0.0474$ y $0.0297$ (con fidelidades diagonales de $94.9\%$ y $95.8\%$, y rango efectivo $r_{\mathrm{eff}}=13.7\text{--}27.9$), mientras \texttt{fixed\_fqk\_zz\_linear\_r1} y \texttt{zz\_linear\_r3} colapsan a $7.0\times 10^{-5}$ y $1.28\times 10^{-4}$ ($232\times\text{--}679\times$ menor varianza, $r_{\mathrm{eff}}=98.4\text{--}99.4/100$, diagonal de $72.6\%$ en $r=3$). En consecuencia, \texttt{fixed\_fqk\_zz\_linear\_r3} cae al azar absoluto a $S=64$ (ROC-AUC $= 0.4959$, Acc $= 48.2\%$, $\mathrm{SNR}_{\mathrm{shot}} = 1.05$) y apenas alcanza $0.5253$ a $S=4{,}096$.
+    \item \textbf{Eficiencia extrema de disparos en Pareto-3D:} en PQK, con solo $S=64$ \textit{shots}, \texttt{ga\_pqk\_pareto3d\_knee} alcanza $0.8155$ de ROC-AUC ($75.14\%$ Acc), reteniendo el $99.8\%$ de su límite asintótico ($0.8174$) con la mayor relación señal-a-ruido del estudio ($\mathrm{SNR}_{\mathrm{shot}}=2.92$ en $S=64$ y $36.62$ en $S=4{,}096$; error de Frobenius $\varepsilon_{\mathrm{Fro}}=0.0070$). En contraste, \texttt{ga\_pqk\_single\_obj\_best} cede a $0.8009$ ($\mathrm{SNR}_{\mathrm{shot}}=2.00$) en el régimen de muy pocos disparos. En FQK, \texttt{ga\_fqk\_pareto3d\_max\_perf} ya recupera el $99.1\%$ de su techo asintótico ($0.8145$ vs.\ $0.8218$) desde $S=256$ disparos.
+    \item \textbf{Estabilidad espectral de Gram:} al incrementar $S$ de $64$ a $4{,}096$, la distorsión por proyección semidefinida positiva en \texttt{ga\_fqk\_pareto3d\_knee} cae de $1.636$ a $0.103$ ($15.9\times$ menor) y el autovalor mínimo previo al recorte pasa de $-0.594$ a $-0.051$, confirmando convergencia limpia hacia el operador positivo exacto.
+\end{enumerate}
+
+\subsection{Benchmark calibrado entre generaciones y transferencia \textit{sim-to-real}}
+\label{subsec:exp06_fakebackend}
+
+La Tabla~\ref{tab:exp06_fakebackend} y la Figura~\ref{fig:exp06_fakebackend} comparan el rendimiento predictivo a $S=4{,}096$ sobre Eagle~r3 (\texttt{FakeSherbrooke}), Heron (\texttt{FakeFez}) y el gemelo digital calibrado del día de ejecución de \texttt{ibm\_fez}, contrastando el entrenamiento ruidoso con el despliegue \textit{sim-to-real} (\textit{Ideal-Train $\to$ Noisy-Test}).
+
+\input{tables/tab_exp06_calibrated_fakebackend}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig03_eagle_vs_heron_sim_to_real.pdf}
+    \caption{Benchmark calibrado a $S=4{,}096$ \textit{shots} (Subgrupo~3): transferencia entre procesadores Eagle~r3, Heron y gemelo digital \texttt{ibm\_fez} bajo protocolos \textit{Noisy-Train $\to$ Noisy-Test} e \textit{Ideal-Train $\to$ Noisy-Test}, frente al control clásico RBF.}
+    \label{fig:exp06_fakebackend}
+\end{figure}
+
+Los resultados establecen tres propiedades de ingeniería relevantes para producción:
+\begin{itemize}
+    \item \textbf{Paridad estadística en PQK entre arquitecturas reales:} en los tres perfiles calibrados y en ambos protocolos, \texttt{ga\_pqk\_pareto3d\_knee} ($0.8169\text{--}0.8185$ AUC, $75.2\text{--}75.4\%$ Acc) resulta estadísticamente indistinguible tanto de \texttt{ga\_pqk\_single\_obj\_best} (McNemar $p \in [0.72, 1.00]$) como del SVM clásico RBF ($p \in [0.74, 1.00]$), mientras supera por $+17.2$ a $+18.0\ \text{pp}$ a \texttt{fixed\_pqk\_zz\_linear\_r1} ($p \le 6.2\times 10^{-19}$), con una reducción de $2.0\times\text{--}2.3\times$ en tiempo de simulación ruidosa.
+    \item \textbf{Ventaja de FQK evolucionado en régimen de datos escasos bajo ruido calibrado:} sobre $N_{\mathrm{train}}=100$, \texttt{ga\_fqk\_pareto3d\_max\_perf} alcanza $0.8209$ AUC ($74.0\%$ Acc) en Heron y $0.8205$ en Eagle~r3, superando al control clásico RBF ($0.7848$ AUC, $68.4\%$ Acc; $+0.0361$ AUC y $+5.6\ \text{pp}$ Acc) incluso con ruido físico heterogéneo y muestreo finito. Asimismo, \texttt{ga\_fqk\_pareto3d\_knee} supera significativamente a \texttt{zz\_linear\_r1} y \texttt{zz\_linear\_r3} por $+21$ a $+33\ \text{pp}$ ($p \le 1.6\times 10^{-3}$).
+    \item \textbf{Viabilidad del entrenamiento \textit{offline} con inferencia en hardware:} el protocolo \textit{Ideal-Train $\to$ Noisy-Test} iguala o supera marginalmente a \textit{Noisy-Train $\to$ Noisy-Test} en todos los modelos evolucionados (p.\ ej., \texttt{ga\_pqk\_pareto2d\_knee}: $0.8234$ vs.\ $0.8200$ en Eagle~r3 y $0.8231$ vs.\ $0.8202$ en Heron), lo que respalda entrenar el hiperplano clásico \textit{offline} y reservar el QPU únicamente para inferencia.
+\end{itemize}
+
+\subsection{Validación física en procesador cuántico real (\texttt{ibm\_fez})}
+\label{subsec:exp06_qpu}
+
+La Tabla~\ref{tab:exp06_ibm_qpu} y la Figura~\ref{fig:exp06_ibm_qpu} consolidan las mediciones directas obtenidas en silicio real sobre el parche $[20,21,22,23,24,25,37,45]$ de \texttt{ibm\_fez} (7 trabajos independientes, 1{,}848 circuitos, 320.0~s facturados con desacoplamiento dinámico \texttt{XY4}).
+
+\input{tables/tab_exp06_ibm_qpu_validation}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig04_ideal_vs_fakebackend_vs_qpu.pdf}
+    \caption{Contraste multi-régimen (Ideal vs.\ Gemelo digital \texttt{ibm\_fez} vs.\ QPU real \texttt{ibm\_fez}, Subgrupo~4): desempeño PQK ($N=60/60$, $S=512$), fidelidad física de vectores de Bloch y preservación de la matriz de Gram FQK ($16\times 16$, $S=1{,}024$).}
+    \label{fig:exp06_ibm_qpu}
+\end{figure}
+
+El paso a hardware cuántico real revela con nitidez efectos físicos que los simuladores locales subestiman:
+\begin{enumerate}
+    \item \textbf{Correlación monótona exacta entre puertas \texttt{CZ} ejecutadas y error físico en PQK ($\rho_s = +1.00$):} en el gemelo digital local, los cuatro circuitos PQK exhiben errores de Bloch casi planos ($\text{MAE} \in [0.0305, 0.0368]$), dominados por el ruido estadístico de $S=512$ disparos ($\sim 1/\sqrt{512} \approx 0.044$). Al pasar a \texttt{ibm\_fez} real, la brecha se abre exactamente en orden creciente de puertas \texttt{CZ} ejecutadas: \texttt{ga\_pqk\_pareto3d\_knee} (0~\texttt{CZ}) registra $\text{MAE}=0.0325$ ($\text{RMSE}=0.0424$, $r=0.9972$), apenas $1.07\times$ sobre su gemelo digital (esencialmente limitado por \textit{shot noise}); \texttt{fixed\_pqk\_zz\_linear\_r1} (14~\texttt{CZ}) sube a $0.0502$ ($1.36\times$); \texttt{ga\_pqk\_single\_obj\_best} (30~\texttt{CZ}) asciende a $0.0661$ ($1.88\times$ sobre su gemelo y $2.03\times$ sobre Pareto-3D); y \texttt{ga\_pqk\_pareto2d\_knee} (37~\texttt{CZ} por inflación de \texttt{SWAP}s) alcanza $0.0865$ ($2.49\times$ sobre su gemelo y $2.66\times$ sobre Pareto-3D). Esta ampliación selectiva confirma la presencia de diafonía coherente y errores de dos qubits en silicio que el modelo markoviano local no captura por completo.
+    \item \textbf{Tensión entre expresividad y fidelidad física en clasificación PQK real:} pese a su mayor distorsión de Bloch, la proyección RBF de \texttt{ga\_pqk\_pareto2d\_knee} absorbe el sesgo coherente y obtiene el mayor desempeño en \texttt{ibm\_fez} (\textit{QPU$\to$QPU}: $0.8474$ AUC / $81.7\%$ Acc; \textit{Ideal$_{1\mathrm{k}}\to$QPU}: $0.8395$ AUC / $81.7\%$ Acc), mientras \texttt{ga\_pqk\_pareto3d\_knee} sostiene $0.7879$ AUC ($78.3\%$ Acc) en \textit{QPU$\to$QPU} y $0.8070$ ($76.7\%$ Acc) en \textit{Ideal$_{1\mathrm{k}}\to$QPU}. Los tres modelos evolucionados superan con holgura en exactitud al control clásico RBF entrenado con los mismos 60 eventos ($65.0\%$ Acc, $0.8440$ AUC) y aplastan a \texttt{fixed\_pqk\_zz\_linear\_r1} ($0.5567$ AUC / $55.0\%$ Acc).
+    \item \textbf{Preservación física de la matriz de Gram FQK en \texttt{ibm\_fez}:} en la auditoría directa $16\times 16$ a $S=1{,}024$ \textit{shots} (evaluada estrictamente mediante métricas geométricas de operador, dado que una validación cruzada sobre 16 muestras introduce artefactos discretos de 3 eventos por pliegue), \texttt{ga\_fqk\_pareto3d\_knee} (0~\texttt{CZ}, $d_{\mathrm{nat}}=15$) retiene el \textbf{86.85\% de fidelidad diagonal} $\overline{K(x_i,x_i)}$, el \textbf{77.4\% de su varianza fuera de diagonal} ($\mathrm{Var}=0.0240$), un error relativo de Frobenius de solo \textbf{12.42\%} y una correlación de orden casi perfecta con el kernel ideal ($\rho_s = 0.9945$). Al añadir entrelazamiento, \texttt{ga\_fqk\_single\_obj\_best} (32~\texttt{CZ}, $d_{\mathrm{nat}}=54$) cae a $69.88\%$ de fidelidad diagonal ($-17.0\ \text{pp}$), pierde la mitad de su varianza ($50.0\%$) y multiplica por $2.36\times$ el error de Frobenius ($29.36\%$). Finalmente, \texttt{fixed\_fqk\_zz\_linear\_r1} (28~\texttt{CZ}, $d_{\mathrm{nat}}=145$) sufre el doble impacto de concentración y decoherencia: cae a $63.64\%$ de diagonal, $36.42\%$ de error Frobenius ($2.93\times$ peor que Pareto-3D), $\rho_s = 0.7919$ y una varianza de $1.12\times 10^{-4}$ ($213.8\times$ inferior a Pareto-3D).
+\end{enumerate}
+
+\subsection{Síntesis de viabilidad en hardware superconductor}
+\label{subsec:exp06_sintesis}
+
+El Experimento~6 valida en silicio real la tesis central del estudio: la optimización evolutiva multiobjetivo 3D (\textit{desempeño $\uparrow$, profundidad $\downarrow$, $n_{\mathrm{CX}} \downarrow$}) ejecutada \textit{offline} en simulador sin ruido produce circuitos directamente portables a procesadores superconductores reales sin requerir optimización \textit{noise-aware} costosa ni mitigación pesada por extrapolación de ruido cero. Mientras los \textit{ansätze} fijos de referencia colapsan bajo muestreo finito y los circuitos monoobjetivo o 2D pagan penalizaciones de $30\text{--}37$ puertas \texttt{CZ} en \textit{heavy-hex} que duplican o casi triplican el error físico de estado en \texttt{ibm\_fez}, las arquitecturas del codo Pareto-3D operan en el límite estadístico de \textit{shot noise} en PQK ($\text{MAE}=0.0325$, $r=0.9972$) y preservan la geometría espectral del kernel FQK ($\rho_s=0.9945$, diagonal $86.85\%$) dentro de un presupuesto modesto de 5.33 minutos de QPU.
