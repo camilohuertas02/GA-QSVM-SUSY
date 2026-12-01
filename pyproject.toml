@@ -18,6 +18,9 @@ dependencies = [
     "squlearn==0.8.4",
     "pennylane==0.34.0",
     "autoray==0.6.7",
+    "qiskit-aer>=0.15,<0.18",
+    "qiskit-ibm-runtime>=0.34,<0.40",
+    "python-dotenv>=1.0,<2",
 ]
 
 [dependency-groups]
