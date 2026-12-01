@@ -208,3 +208,7 @@ paper/*.out
 paper/*.toc
 
 paper/main.pdf
+
+paper/*.bbl
+
+paper/*.blg
