@@ -17,6 +17,8 @@ from qiskit.quantum_info import Statevector
 from ga_qsvm.cli.hardware_validation import build_parser as build_exp06_parser
 from ga_qsvm.experiments.hardware_validation import (
     NUM_QUBITS,
+    _extract_job_quantum_seconds,
+    _order_param_array_for_circuit,
     apply_asymmetric_readout_to_probs,
     build_exp06_circuit_catalog,
     build_fqk_compute_uncompute_circuit,
@@ -24,6 +26,7 @@ from ga_qsvm.experiments.hardware_validation import (
     build_qpu_preflight_plan,
     compact_transpiled_circuit_and_noise_model,
     connect_ibm_runtime_service,
+    convert_circuit_to_scalar_parameters,
     extract_backend_calibration_snapshot,
     load_ibm_credentials,
     p0_from_bitstring_counts,
@@ -622,3 +625,271 @@ def test_bash_wrapper_dry_run_end_to_end_and_zero_abs_paths(tmp_path: Path) -> N
 
         if out_abs.exists():
             shutil.rmtree(out_abs, ignore_errors=True)
+
+
+# ---------------------------------------------------------------------------
+# 8. Isolated Qiskit 2.x Bridge, Runtime 0.52+ Usage & Scalar Parameter Hygiene
+# ---------------------------------------------------------------------------
+
+
+def test_extract_job_quantum_seconds_runtime_052_and_fallbacks() -> None:
+    class _Runtime052Job:
+        def metrics(self) -> dict[str, Any]:
+            return {
+                "usage": {
+                    "qpu_charge_time_seconds": 2,
+                    "value": 0.0285,
+                    "unit": "resource_units",
+                }
+            }
+
+        def usage(self) -> float:
+            return 99.0
+
+    class _LegacyQuantumSecondsJob:
+        def metrics(self) -> dict[str, Any]:
+            return {"usage": {"quantum_seconds": 3.75}}
+
+    class _SecondsOnlyJob:
+        def metrics(self) -> dict[str, Any]:
+            return {"usage": {"seconds": 1.25}}
+
+    class _UsageMethodFallbackJob:
+        def metrics(self) -> dict[str, Any]:
+            return {"usage": {"value": 0.05, "unit": "resource_units"}}
+
+        def usage(self) -> float:
+            return 6.5
+
+    assert _extract_job_quantum_seconds(_Runtime052Job()) == pytest.approx(2.0, abs=1e-12)
+    assert _extract_job_quantum_seconds(
+        {"qpu_charge_time_seconds": 2, "value": 0.0285, "unit": "resource_units"}
+    ) == pytest.approx(2.0, abs=1e-12)
+    assert _extract_job_quantum_seconds(_LegacyQuantumSecondsJob()) == pytest.approx(3.75, abs=1e-12)
+    assert _extract_job_quantum_seconds(_SecondsOnlyJob()) == pytest.approx(1.25, abs=1e-12)
+    assert _extract_job_quantum_seconds(_UsageMethodFallbackJob()) == pytest.approx(6.5, abs=1e-12)
+
+
+def test_scalar_parameter_conversion_and_partial_elimination_alignment() -> None:
+    import ast
+    import io
+    from qiskit import qpy, transpile
+    from qiskit.circuit import ParameterVector
+    from qiskit.circuit.parametervector import ParameterVectorElement
+    from ga_qsvm.experiments import ibm_qpu_bridge
+
+    # Verify standalone bridge has ZERO imports from ga_qsvm or qoop
+    bridge_path = Path(__file__).resolve().parents[1] / "ga_qsvm" / "experiments" / "ibm_qpu_bridge.py"
+    tree = ast.parse(bridge_path.read_text(encoding="utf-8"))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                assert not alias.name.startswith(("ga_qsvm", "qoop"))
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            assert not node.module.startswith(("ga_qsvm", "qoop"))
+
+    # PQK & FQK circuits converted from ParameterVector -> independent scalar Parameters
+    qc_zz = build_feature_map_circuit("zz_linear", reps=1, num_qubits=NUM_QUBITS)
+    pqk_z = convert_circuit_to_scalar_parameters(build_pqk_basis_circuits(qc_zz, num_qubits=NUM_QUBITS)["Z"])
+    fqk_cu = convert_circuit_to_scalar_parameters(
+        build_fqk_compute_uncompute_circuit(qc_zz, num_qubits=NUM_QUBITS)
+    )
+
+    assert not any(isinstance(p, ParameterVectorElement) for p in pqk_z.parameters)
+    assert not any(isinstance(p, ParameterVectorElement) for p in fqk_cu.parameters)
+    assert {p.name for p in pqk_z.parameters} == {f"x_{i}" for i in range(NUM_QUBITS)}
+    assert {p.name for p in fqk_cu.parameters} == {
+        *(f"a_{i}" for i in range(NUM_QUBITS)),
+        *(f"b_{i}" for i in range(NUM_QUBITS)),
+    }
+
+    # Verify clean QPY roundtrip on converted circuits
+    for circ in (pqk_z, fqk_cu):
+        buf = io.BytesIO()
+        qpy.dump(circ, buf)
+        buf.seek(0)
+        reloaded = qpy.load(buf)[0]
+        assert not any(isinstance(p, ParameterVectorElement) for p in reloaded.parameters)
+        assert {p.name for p in reloaded.parameters} == {p.name for p in circ.parameters}
+
+    # Build a circuit where trailing RZ on qubits 6 and 7 are eliminated by optimization_level=3
+    x_vec = ParameterVector("x", NUM_QUBITS)
+    qc_drop = QuantumCircuit(NUM_QUBITS, NUM_QUBITS)
+    for q in range(6):
+        qc_drop.ry(x_vec[q], q)
+    # Leading/trailing pure RZ before Z-basis measurement on |0> is identity up to global phase
+    qc_drop.rz(x_vec[6], 6)
+    qc_drop.rz(x_vec[7], 7)
+    qc_drop.measure(range(NUM_QUBITS), range(NUM_QUBITS))
+
+    scalar_drop = convert_circuit_to_scalar_parameters(qc_drop)
+    assert not any(isinstance(p, ParameterVectorElement) for p in scalar_drop.parameters)
+    opt_qc = transpile(scalar_drop, basis_gates=["rz", "sx", "x", "cz"], optimization_level=3, seed_transpiler=42)
+    surviving_names = [p.name for p in opt_qc.parameters]
+    assert len(surviving_names) == 6
+    assert "x_6" not in surviving_names and "x_7" not in surviving_names
+
+    rng = np.random.default_rng(7)
+    X = rng.uniform(0.0, np.pi, size=(5, NUM_QUBITS))
+    aligned_hv = _order_param_array_for_circuit(opt_qc, X, is_compute_uncompute=False)
+    aligned_br, active_br = ibm_qpu_bridge.align_param_array_for_isa_circuit(
+        opt_qc, X, [f"x_{i}" for i in range(NUM_QUBITS)]
+    )
+    assert aligned_hv.shape == (5, 6)
+    assert aligned_br.shape == (5, 6)
+    assert active_br == surviving_names
+    np.testing.assert_allclose(aligned_hv, aligned_br, atol=1e-14)
+    for col_i, nm in enumerate(surviving_names):
+        feat_idx = int(nm.split("_")[1])
+        np.testing.assert_allclose(aligned_hv[:, col_i], X[:, feat_idx], atol=1e-14)
+
+    # Also verify FQK scalar parameter ordering (a_i and b_i)
+    X_a = rng.uniform(0.0, np.pi, size=(4, NUM_QUBITS))
+    X_b = rng.uniform(0.0, np.pi, size=(4, NUM_QUBITS))
+    aligned_fqk = _order_param_array_for_circuit(fqk_cu, X_a, is_compute_uncompute=True, X_b=X_b)
+    assert aligned_fqk.shape == (4, 2 * NUM_QUBITS)
+    for col_i, p in enumerate(list(fqk_cu.parameters)):
+        prefix, idx = p.name.split("_")
+        expected_col = X_a[:, int(idx)] if prefix == "a" else X_b[:, int(idx)]
+        np.testing.assert_allclose(aligned_fqk[:, col_i], expected_col, atol=1e-14)
+
+    # Parameterless circuit edge case in bridge alignment
+    qc_empty = QuantumCircuit(NUM_QUBITS, NUM_QUBITS)
+    qc_empty.measure(range(NUM_QUBITS), range(NUM_QUBITS))
+    empty_arr, empty_names = ibm_qpu_bridge.align_param_array_for_isa_circuit(
+        qc_empty, X, [f"x_{i}" for i in range(NUM_QUBITS)]
+    )
+    assert empty_arr.shape == (5, 0)
+    assert empty_names == []
+
+
+def test_run_qpu_submit_isolated_bridge_subprocess_mocked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from qiskit import qpy
+    from qiskit.circuit.parametervector import ParameterVectorElement
+    import ga_qsvm.experiments.hardware_validation as hv
+
+    backends = resolve_fake_backends()
+    heron = backends["heron"]
+    patch = select_best_8qubit_patch(heron, num_qubits=NUM_QUBITS)
+
+    ds_dir = _make_synthetic_susy_dataset_dir(tmp_path)
+    out_dir = tmp_path / "exp06_isolated_bridge_mock"
+    exp04_info = resolve_exp04_manifest_for_exp06(out_root=out_dir, dry_run=True)
+    catalog = build_exp06_circuit_catalog(exp04_info, out_root=out_dir, num_qubits=NUM_QUBITS)
+
+    pool_df = pd.read_csv(ds_dir / "susy_quantum_pool_5k_balanced.csv")
+    hold_df = pd.read_csv(ds_dir / "susy_test_holdout_10k_stratified.csv")
+    feat_cols = [c for c in pool_df.columns if c != "signal"]
+    qpu_splits = prepare_qpu_splits(
+        pool_df[feat_cols].to_numpy(),
+        pool_df["signal"].to_numpy(),
+        hold_df[feat_cols].to_numpy(),
+        hold_df["signal"].to_numpy(),
+        dry_run=True,
+    )
+
+    recorded_cmds: list[list[str]] = []
+
+    def _fake_subprocess_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        recorded_cmds.append(list(cmd))
+        assert cmd[:4] == ["uv", "run", "--isolated", "--no-project"]
+        assert "qiskit>=2.0" in cmd
+        assert "qiskit-ibm-runtime>=0.40" in cmd
+        assert "ga_qsvm/experiments/ibm_qpu_bridge.py" in cmd
+
+        req_idx = cmd.index("--request") + 1
+        resp_idx = cmd.index("--response") + 1
+        req_path = Path(cmd[req_idx])
+        resp_path = Path(cmd[resp_idx])
+        assert req_path.is_file()
+
+        # Verify request JSON itself contains ZERO absolute paths
+        req_text = req_path.read_text(encoding="utf-8")
+        for pat in ABS_PATH_PATTERNS:
+            assert pat.search(req_text) is None, f"Absolute path in bridge request: {req_text}"
+
+        req_data = json.loads(req_text)
+        shots = int(req_data["shots"])
+        params_path = req_path.parent / req_data["params_npz_path"]
+        assert params_path.is_file()
+        params_npz = np.load(params_path, allow_pickle=False)
+
+        counts_by_pub: list[list[dict[str, int]]] = []
+        pub_stats: list[dict[str, Any]] = []
+        for pub in req_data["pubs"]:
+            qpy_file = req_path.parent / pub["qpy_path"]
+            assert qpy_file.is_file()
+            with qpy_file.open("rb") as handle:
+                loaded_qc = qpy.load(handle)[0]
+            assert not any(isinstance(p, ParameterVectorElement) for p in loaded_qc.parameters)
+            mat = params_npz[pub["param_key"]]
+            n_ev = int(pub["n_events"])
+            assert mat.shape[0] == n_ev
+
+            counts_by_pub.append([{"00000000": shots - 10, "00000001": 10} for _ in range(n_ev)])
+            pub_stats.append(
+                {
+                    "label": pub["label"],
+                    "transpiled_depth": int(loaded_qc.depth()),
+                    "native_2q_count": 7,
+                    "active_parameters": [p.name for p in loaded_qc.parameters],
+                    "n_events": n_ev,
+                    "replicated_parameterless": len(loaded_qc.parameters) == 0,
+                }
+            )
+
+        resp_payload = {
+            "job_id": f"bridge-job-{len(recorded_cmds)}",
+            "backend_name": req_data["backend_name"],
+            "qiskit_version": "2.6.2",
+            "qiskit_ibm_runtime_version": "0.52.1",
+            "dd_enabled": True,
+            "billed_qpu_seconds": 2.0,
+            "raw_usage_metrics": {
+                "metrics_usage": {
+                    "qpu_charge_time_seconds": 2,
+                    "value": 0.0285,
+                    "unit": "resource_units",
+                }
+            },
+            "pub_transpiled_stats": pub_stats,
+            "counts_by_pub": counts_by_pub,
+        }
+        resp_path.write_text(json.dumps(resp_payload, indent=2) + "\n", encoding="utf-8")
+        return subprocess.CompletedProcess(cmd, 0)
+
+    monkeypatch.setattr(hv.subprocess, "run", _fake_subprocess_run)
+
+    selected_models = ["ga_pqk_pareto3d_knee", "ga_fqk_pareto3d_knee"]
+    manifest = run_qpu_submit(
+        catalog=catalog,
+        backend=heron,
+        patch_info=patch,
+        qpu_splits=qpu_splits,
+        output_dir=out_dir,
+        run_qpu=True,
+        qpu_part="all",
+        qpu_models=selected_models,
+        max_qpu_seconds=120.0,
+        dry_run=True,
+        sampler_cls=None,
+    )
+
+    assert len(recorded_cmds) == 2
+    assert (out_dir / "qpu_raw" / "pqk__ga_pqk_pareto3d_knee.npz").is_file()
+    assert (out_dir / "qpu_raw" / "fqk__ga_fqk_pareto3d_knee.npz").is_file()
+    assert not (out_dir / "qpu_raw" / "_bridge_tmp").exists()
+
+    for jtag in ("pqk__ga_pqk_pareto3d_knee", "fqk__ga_fqk_pareto3d_knee"):
+        rec = manifest["jobs"][jtag]
+        assert rec["billed_qpu_seconds"] == pytest.approx(2.0, abs=1e-12)
+        assert rec["billed_quantum_seconds"] == pytest.approx(2.0, abs=1e-12)
+        assert rec["qiskit_bridge_version"] == "2.6.2"
+        assert rec["runtime_bridge_version"] == "0.52.1"
+        assert rec["dynamical_decoupling_xy4"] is True
+        assert "pub_transpiled_stats" in rec
+
+    assert manifest["total_billed_qpu_seconds"] == pytest.approx(4.0, abs=1e-12)
+    _assert_no_absolute_paths_in_dir(out_dir)

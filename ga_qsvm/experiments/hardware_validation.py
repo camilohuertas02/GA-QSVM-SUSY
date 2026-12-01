@@ -7,6 +7,8 @@ import math
 import multiprocessing
 import os
 import pickle
+import re
+import subprocess
 import time
 import warnings
 from collections import deque
@@ -23,9 +25,10 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import seaborn as sns
+import sympy
 from dotenv import dotenv_values
 from qiskit import QuantumCircuit, transpile
-from qiskit.circuit import Parameter, ParameterVector
+from qiskit.circuit import Parameter, ParameterExpression, ParameterVector
 from qiskit.converters import circuit_to_dag
 from qiskit.quantum_info import Kraus, Operator, average_gate_fidelity
 from qiskit.transpiler import InstructionProperties, Target
@@ -47,7 +50,9 @@ from ga_qsvm.datasets.susy import SUSY_LOW_LEVEL_FEATURES
 from ga_qsvm.experiments.ga_qsvm_pareto import (
     DEFAULT_ENCODER,
     NUM_QUBITS,
+    REPO_ROOT,
     load_circuit_qpy,
+    save_circuit_qpy,
     to_repo_relative_path,
 )
 from ga_qsvm.experiments.nisq_noise import (
@@ -3416,40 +3421,237 @@ def build_qpu_preflight_plan(
     return plan
 
 
+_PRIMITIVE_QPY_OPS: frozenset[str] = frozenset(
+    {
+        "rx",
+        "ry",
+        "rz",
+        "h",
+        "x",
+        "y",
+        "z",
+        "s",
+        "sdg",
+        "t",
+        "tdg",
+        "sx",
+        "sxdg",
+        "cx",
+        "cz",
+        "cy",
+        "ecr",
+        "swap",
+        "p",
+        "u",
+        "u1",
+        "u2",
+        "u3",
+        "rxx",
+        "ryy",
+        "rzz",
+        "crx",
+        "cry",
+        "crz",
+        "cp",
+        "measure",
+        "barrier",
+        "reset",
+        "id",
+    }
+)
+_PARAM_BRACKET_RE = re.compile(r"^([A-Za-z]+)\[(\d+)\]$")
+_PARAM_SCALAR_RE = re.compile(r"^([A-Za-z]+)_(\d+)$")
+
+
+def _parse_param_prefix_and_index(name: str) -> tuple[str, int]:
+    """Extract (prefix, index) from either bracket (x[0], b[3]) or scalar (x_0, b_3) parameter names."""
+    m = _PARAM_BRACKET_RE.match(name)
+    if m:
+        return m.group(1), int(m.group(2))
+    m = _PARAM_SCALAR_RE.match(name)
+    if m:
+        return m.group(1), int(m.group(2))
+    digits = "".join(c for c in name if c.isdigit())
+    prefix = "".join(c for c in name if c.isalpha())
+    return prefix, int(digits)
+
+
+def _sympy_to_qiskit_expr(expr: Any, name_to_param: dict[str, Parameter]) -> Any:
+    """Rebuild a Qiskit ParameterExpression from a SymPy AST with clean QPY replay history."""
+    if getattr(expr, "is_Number", False) or getattr(expr, "is_number", False):
+        return float(expr.evalf())
+    if getattr(expr, "is_Symbol", False):
+        return name_to_param[str(expr)]
+    if isinstance(expr, sympy.Add):
+        acc = _sympy_to_qiskit_expr(expr.args[0], name_to_param)
+        for arg in expr.args[1:]:
+            acc = acc + _sympy_to_qiskit_expr(arg, name_to_param)
+        return acc
+    if isinstance(expr, sympy.Mul):
+        acc = _sympy_to_qiskit_expr(expr.args[0], name_to_param)
+        for arg in expr.args[1:]:
+            acc = acc * _sympy_to_qiskit_expr(arg, name_to_param)
+        return acc
+    if isinstance(expr, sympy.Pow):
+        base = _sympy_to_qiskit_expr(expr.args[0], name_to_param)
+        exponent = _sympy_to_qiskit_expr(expr.args[1], name_to_param)
+        return base**exponent
+    if isinstance(expr, sympy.sin):
+        return _sympy_to_qiskit_expr(expr.args[0], name_to_param).sin()
+    if isinstance(expr, sympy.cos):
+        return _sympy_to_qiskit_expr(expr.args[0], name_to_param).cos()
+    if isinstance(expr, sympy.tan):
+        return _sympy_to_qiskit_expr(expr.args[0], name_to_param).tan()
+    if isinstance(expr, sympy.exp):
+        return _sympy_to_qiskit_expr(expr.args[0], name_to_param).exp()
+    if isinstance(expr, sympy.log):
+        return _sympy_to_qiskit_expr(expr.args[0], name_to_param).log()
+    if isinstance(expr, sympy.Abs):
+        return abs(_sympy_to_qiskit_expr(expr.args[0], name_to_param))
+    raise ValueError(f"Unsupported SymPy expression node for QPY export: {type(expr).__name__}")
+
+
+def _substitute_expr_with_scalar_params(
+    val: Any,
+    scalar_map: dict[Parameter, Parameter],
+) -> Any:
+    """Substitute ParameterVectorElements with independent scalar Parameters cleanly for QPY."""
+    if isinstance(val, Parameter):
+        return scalar_map.get(val, val)
+    if isinstance(val, ParameterExpression):
+        sub_map = {p: scalar_map[p] for p in val.parameters if p in scalar_map}
+        new_expr = val.subs(sub_map) if sub_map else val
+        if not new_expr.parameters:
+            return float(new_expr)
+        sym_expr = sympy.sympify(str(new_expr._symbol_expr))
+        name_to_param = {p.name: p for p in new_expr.parameters}
+        return _sympy_to_qiskit_expr(sym_expr, name_to_param)
+    return val
+
+
+def convert_circuit_to_scalar_parameters(qc: QuantumCircuit) -> QuantumCircuit:
+    """Convert ParameterVectorElements (x[i], a[i], b[i]) to independent scalar Parameters (x_i, a_i, b_i).
+
+    Decomposes composite blueprint gates first and rebuilds ParameterExpressions cleanly so
+    QPY export to Qiskit 2.x produces zero partial-ParameterVector warnings even when
+    optimization_level=3 eliminates a subset of parameters.
+    """
+    work = qc
+    for _ in range(4):
+        has_composite = any(
+            inst.operation.name not in _PRIMITIVE_QPY_OPS
+            and getattr(inst.operation, "definition", None) is not None
+            for inst in work.data
+        )
+        if not has_composite:
+            break
+        work = work.decompose()
+
+    scalar_map: dict[Parameter, Parameter] = {}
+    name_registry: dict[str, Parameter] = {}
+    for p in sorted(work.parameters, key=lambda item: item.name):
+        nm = p.name
+        m = _PARAM_BRACKET_RE.match(nm)
+        scalar_name = f"{m.group(1)}_{int(m.group(2))}" if m else nm
+        if scalar_name not in name_registry:
+            name_registry[scalar_name] = Parameter(scalar_name)
+        scalar_map[p] = name_registry[scalar_name]
+
+    out = QuantumCircuit(work.num_qubits, work.num_clbits, name=work.name)
+    out.global_phase = _substitute_expr_with_scalar_params(work.global_phase, scalar_map)
+    for inst in work.data:
+        op = inst.operation.copy()
+        if getattr(op, "params", None):
+            op.params = [
+                _substitute_expr_with_scalar_params(par, scalar_map) for par in op.params
+            ]
+        qargs = [out.qubits[work.find_bit(q).index] for q in inst.qubits]
+        cargs = [out.clbits[work.find_bit(c).index] for c in inst.clbits]
+        out.append(op, qargs, cargs)
+    return out
+
+
 def _extract_counts_from_pub_result(pub_result: Any, idx: int) -> dict[str, int]:
     """Extract bitstring counts dict from a Qiskit SamplerV2 PubResult at parameter index idx."""
-    data = pub_result.data
-    bitarray = getattr(data, "meas", None)
+    join_fn = getattr(pub_result, "join_data", None)
+    bitarray = None
+    if callable(join_fn):
+        try:
+            bitarray = join_fn()
+        except Exception:
+            bitarray = None
     if bitarray is None:
-        bitarray = getattr(data, "c", None)
-    if bitarray is None:
-        vals = list(data.values()) if hasattr(data, "values") else []
-        if not vals:
-            raise RuntimeError("SamplerV2 PubResult contains no classical measurement BitArray.")
-        bitarray = vals[0]
+        data = pub_result.data
+        bitarray = getattr(data, "meas", None)
+        if bitarray is None:
+            bitarray = getattr(data, "c", None)
+        if bitarray is None:
+            vals = list(data.values()) if hasattr(data, "values") else []
+            if not vals:
+                raise RuntimeError("SamplerV2 PubResult contains no classical measurement BitArray.")
+            bitarray = vals[0]
     if hasattr(bitarray, "get_counts"):
         try:
-            return dict(bitarray.get_counts(idx))
+            return {str(k): int(v) for k, v in dict(bitarray.get_counts(idx)).items()}
         except TypeError:
-            return dict(bitarray[idx].get_counts())
-    return dict(bitarray[idx].get_counts())
+            return {str(k): int(v) for k, v in dict(bitarray[idx].get_counts()).items()}
+    return {str(k): int(v) for k, v in dict(bitarray[idx].get_counts()).items()}
+
+
+def _parse_usage_seconds(payload: Any) -> float | None:
+    """Parse billed QPU seconds prioritizing qpu_charge_time_seconds, quantum_seconds, seconds."""
+    if payload is None:
+        return None
+    if isinstance(payload, (int, float)) and not isinstance(payload, bool):
+        val = float(payload)
+        return val if math.isfinite(val) else None
+    if isinstance(payload, dict):
+        usage = payload.get("usage")
+        if isinstance(usage, dict):
+            for key in ("qpu_charge_time_seconds", "quantum_seconds", "seconds"):
+                val = usage.get(key)
+                if val is not None and not isinstance(val, bool):
+                    try:
+                        fval = float(val)
+                        if math.isfinite(fval):
+                            return fval
+                    except (TypeError, ValueError):
+                        pass
+        for key in ("qpu_charge_time_seconds", "quantum_seconds", "seconds"):
+            val = payload.get(key)
+            if val is not None and not isinstance(val, bool):
+                try:
+                    fval = float(val)
+                    if math.isfinite(fval):
+                        return fval
+                except (TypeError, ValueError):
+                    pass
+    return None
 
 
 def _extract_job_quantum_seconds(job: Any) -> float | None:
-    """Safely extract actual billed quantum_seconds from IBM Runtime job.metrics()."""
+    """Safely extract actual billed QPU seconds from Runtime 0.52+ or legacy job objects/dicts."""
+    if isinstance(job, dict):
+        return _parse_usage_seconds(job)
+
     metrics_fn = getattr(job, "metrics", None)
-    if not callable(metrics_fn):
-        return None
-    try:
-        m = metrics_fn()
-        if isinstance(m, dict):
-            usage = m.get("usage", {})
-            if isinstance(usage, dict) and "quantum_seconds" in usage:
-                return float(usage["quantum_seconds"])
-            if "quantum_seconds" in m:
-                return float(m["quantum_seconds"])
-    except Exception:
-        return None
+    if callable(metrics_fn):
+        try:
+            parsed = _parse_usage_seconds(metrics_fn())
+            if parsed is not None:
+                return parsed
+        except Exception:
+            pass
+
+    usage_fn = getattr(job, "usage", None)
+    if callable(usage_fn):
+        try:
+            parsed = _parse_usage_seconds(usage_fn())
+            if parsed is not None:
+                return parsed
+        except Exception:
+            pass
+
     return None
 
 
@@ -3480,19 +3682,129 @@ def _order_param_array_for_circuit(
     is_compute_uncompute: bool = False,
     X_b: np.ndarray | None = None,
 ) -> np.ndarray:
-    """Align parameter columns to isa_qc.parameters order for SamplerV2 parametric PUBs."""
+    """Align parameter columns to isa_qc.parameters order for both bracket (x[i]) and scalar (x_i) names."""
     params = list(isa_qc.parameters)
     n_rows = X.shape[0]
     arr = np.empty((n_rows, len(params)), dtype=np.float64)
     for col_i, p in enumerate(params):
-        nm = p.name
-        idx = int(nm.split("[")[1].split("]")[0]) if "[" in nm else int("".join(c for c in nm if c.isdigit()))
-        if is_compute_uncompute and nm.startswith("b["):
+        prefix, idx = _parse_param_prefix_and_index(p.name)
+        if is_compute_uncompute and prefix == "b":
             assert X_b is not None
             arr[:, col_i] = X_b[:, idx]
         else:
             arr[:, col_i] = X[:, idx]
     return arr
+
+
+def _bridge_cli_path_arg(path: Path) -> str:
+    """Return a repo-relative POSIX path for CLI arguments when inside the repository."""
+    if not path.is_absolute():
+        return path.as_posix()
+    resolved = path.resolve()
+    for base in (REPO_ROOT.resolve(), Path.cwd().resolve()):
+        try:
+            return resolved.relative_to(base).as_posix()
+        except ValueError:
+            continue
+    return path.as_posix()
+
+
+def _run_isolated_qpu_bridge_job(
+    *,
+    job_tag: str,
+    backend_name: str,
+    selected_physical_qubits: Sequence[int],
+    shots: int,
+    logical_pub_circuits: Sequence[tuple[str, QuantumCircuit, np.ndarray, Sequence[str]]],
+    bridge_tmp_dir: Path,
+    enable_dd: bool = True,
+) -> dict[str, Any]:
+    """Execute one QPU job inside an isolated Qiskit 2.x / Runtime 0.40+ uv subprocess."""
+    bridge_tmp_dir.mkdir(parents=True, exist_ok=True)
+    created_files: list[Path] = []
+    npz_arrays: dict[str, np.ndarray] = {}
+    pub_entries: list[dict[str, Any]] = []
+
+    for pub_idx, (label, logical_qc, param_matrix, param_names) in enumerate(logical_pub_circuits):
+        scalar_qc = convert_circuit_to_scalar_parameters(logical_qc)
+        qpy_path = bridge_tmp_dir / f"{job_tag}__pub{pub_idx}_{label}.qpy"
+        save_circuit_qpy(scalar_qc, qpy_path)
+        created_files.append(qpy_path)
+
+        param_key = f"pub_{pub_idx}"
+        mat = np.ascontiguousarray(param_matrix, dtype=np.float64)
+        npz_arrays[param_key] = mat
+        pub_entries.append(
+            {
+                "label": str(label),
+                "qpy_path": to_repo_relative_path(qpy_path, fallback_base=bridge_tmp_dir),
+                "param_key": param_key,
+                "param_names": [str(nm) for nm in param_names],
+                "n_events": int(mat.shape[0]),
+            }
+        )
+
+    params_npz_path = bridge_tmp_dir / f"{job_tag}__params.npz"
+    np.savez_compressed(params_npz_path, **npz_arrays)
+    created_files.append(params_npz_path)
+
+    request_path = bridge_tmp_dir / f"{job_tag}__request.json"
+    response_path = bridge_tmp_dir / f"{job_tag}__response.json"
+    created_files.extend([request_path, response_path])
+
+    request_payload = {
+        "job_tag": str(job_tag),
+        "backend_name": str(backend_name),
+        "selected_physical_qubits": [int(q) for q in selected_physical_qubits],
+        "shots": int(shots),
+        "enable_dd": bool(enable_dd),
+        "dd_sequence_type": "XY4",
+        "optimization_level": int(HARDWARE_TRANSPILER_OPT_LEVEL),
+        "seed_transpiler": int(HARDWARE_TRANSPILER_SEED),
+        "params_npz_path": to_repo_relative_path(params_npz_path, fallback_base=bridge_tmp_dir),
+        "pubs": pub_entries,
+    }
+    request_path.write_text(json.dumps(_json_safe(request_payload), indent=2) + "\n", encoding="utf-8")
+
+    cmd = [
+        "uv",
+        "run",
+        "--isolated",
+        "--no-project",
+        "--with",
+        "qiskit>=2.0",
+        "--with",
+        "qiskit-ibm-runtime>=0.40",
+        "--with",
+        "python-dotenv",
+        "--with",
+        "numpy",
+        "python",
+        "ga_qsvm/experiments/ibm_qpu_bridge.py",
+        "--request",
+        _bridge_cli_path_arg(request_path),
+        "--response",
+        _bridge_cli_path_arg(response_path),
+    ]
+    subprocess.run(cmd, cwd=str(REPO_ROOT), check=True)
+
+    if not response_path.is_file():
+        raise RuntimeError(
+            f"Isolated IBM QPU bridge exited cleanly but did not produce response JSON for '{job_tag}'."
+        )
+    response = json.loads(response_path.read_text(encoding="utf-8"))
+
+    # Clean up temporary bridge artifacts on success
+    for fpath in created_files:
+        if fpath.is_file():
+            fpath.unlink(missing_ok=True)
+    try:
+        if bridge_tmp_dir.is_dir() and not any(bridge_tmp_dir.iterdir()):
+            bridge_tmp_dir.rmdir()
+    except OSError:
+        pass
+
+    return response
 
 
 def prepare_qpu_splits(
@@ -3607,9 +3919,15 @@ def run_qpu_submit(
         print(f"[{EXPERIMENT_NAME}] All requested QPU jobs are already persisted in qpu_raw/.")
         return manifest
 
-    sampler, dd_enabled = _build_sampler_v2(backend, sampler_cls=sampler_cls)
-    backend_name = str(getattr(backend, "name", plan["backend_name"]))
-    total_billed = 0.0
+    use_isolated_bridge = sampler_cls is None
+    sampler: Any = None
+    default_dd_enabled = False
+    if not use_isolated_bridge:
+        sampler, default_dd_enabled = _build_sampler_v2(backend, sampler_cls=sampler_cls)
+
+    raw_bname = getattr(backend, "name", None)
+    backend_name = str(raw_bname() if callable(raw_bname) else (raw_bname or plan["backend_name"]))
+    bridge_tmp_dir = qpu_raw_dir / "_bridge_tmp"
 
     for job_spec in pending_jobs:
         jtag = str(job_spec["job_tag"])
@@ -3620,33 +3938,92 @@ def run_qpu_submit(
         t_submit = dt.datetime.now(dt.timezone.utc).isoformat()
         t0 = time.perf_counter()
 
+        qiskit_bridge_version: str | None = None
+        runtime_bridge_version: str | None = None
+        pub_transpiled_stats: list[dict[str, Any]] | None = None
+        dd_enabled = default_dd_enabled
+
         if part == "pqk":
             X_all = np.vstack([qpu_splits["pqk"]["X_train_60_ang"], qpu_splits["pqk"]["X_test_60_ang"]])
             n_ev = X_all.shape[0]
             basis_qcs = build_pqk_basis_circuits(entry.circuit, num_qubits=NUM_QUBITS)
-            pubs = []
-            for basis in ("X", "Y", "Z"):
-                isa_qc, _, _ = transpile_circuit_for_hardware_patch(
-                    basis_qcs[basis], backend, patch_info
-                )
-                p_arr = _order_param_array_for_circuit(isa_qc, X_all, is_compute_uncompute=False)
-                pubs.append((isa_qc, p_arr))
-            job = sampler.run(pubs, shots=shots)
-            result = job.result()
-            t_done = dt.datetime.now(dt.timezone.utc).isoformat()
-            wall_s = time.perf_counter() - t0
-            billed_s = _extract_job_quantum_seconds(job)
 
-            raw_counts_by_basis: dict[str, list[dict[str, int]]] = {"X": [], "Y": [], "Z": []}
-            ex = np.empty((n_ev, NUM_QUBITS), dtype=np.float64)
-            ey = np.empty((n_ev, NUM_QUBITS), dtype=np.float64)
-            ez = np.empty((n_ev, NUM_QUBITS), dtype=np.float64)
-            for b_idx, (basis, target_arr) in enumerate((("X", ex), ("Y", ey), ("Z", ez))):
-                pub_res = result[b_idx]
-                for i in range(n_ev):
-                    cnt = _extract_counts_from_pub_result(pub_res, i)
-                    raw_counts_by_basis[basis].append(cnt)
-                    target_arr[i] = pauli_expectations_from_bitstring_counts(cnt, num_qubits=NUM_QUBITS)
+            if use_isolated_bridge:
+                x_names = [f"x_{i}" for i in range(NUM_QUBITS)]
+                bridge_pubs = [
+                    (basis, basis_qcs[basis], X_all, x_names) for basis in ("X", "Y", "Z")
+                ]
+                bridge_resp = _run_isolated_qpu_bridge_job(
+                    job_tag=jtag,
+                    backend_name=backend_name,
+                    selected_physical_qubits=patch_info["physical_qubits"],
+                    shots=shots,
+                    logical_pub_circuits=bridge_pubs,
+                    bridge_tmp_dir=bridge_tmp_dir,
+                    enable_dd=True,
+                )
+                t_done = dt.datetime.now(dt.timezone.utc).isoformat()
+                wall_s = time.perf_counter() - t0
+                billed_s = _parse_usage_seconds(bridge_resp.get("billed_qpu_seconds"))
+                if billed_s is None:
+                    billed_s = _parse_usage_seconds(bridge_resp.get("raw_usage_metrics"))
+                job_id = str(bridge_resp.get("job_id") or "unknown")
+                dd_enabled = bool(bridge_resp.get("dd_enabled", False))
+                qiskit_bridge_version = str(bridge_resp.get("qiskit_version") or "unknown")
+                runtime_bridge_version = str(
+                    bridge_resp.get("qiskit_ibm_runtime_version") or "unknown"
+                )
+                pub_transpiled_stats = bridge_resp.get("pub_transpiled_stats")
+                counts_by_pub = bridge_resp["counts_by_pub"]
+                if len(counts_by_pub) != 3:
+                    raise RuntimeError(
+                        f"Expected 3 PUB count lists (X, Y, Z) from bridge for '{jtag}', "
+                        f"got {len(counts_by_pub)}."
+                    )
+                raw_counts_by_basis: dict[str, list[dict[str, int]]] = {"X": [], "Y": [], "Z": []}
+                ex = np.empty((n_ev, NUM_QUBITS), dtype=np.float64)
+                ey = np.empty((n_ev, NUM_QUBITS), dtype=np.float64)
+                ez = np.empty((n_ev, NUM_QUBITS), dtype=np.float64)
+                for b_idx, (basis, target_arr) in enumerate((("X", ex), ("Y", ey), ("Z", ez))):
+                    pub_counts = counts_by_pub[b_idx]
+                    if len(pub_counts) != n_ev:
+                        raise RuntimeError(
+                            f"Bridge returned {len(pub_counts)} samples for PUB '{basis}' "
+                            f"of '{jtag}', expected {n_ev}."
+                        )
+                    for i, raw_cnt in enumerate(pub_counts):
+                        cnt = {str(k): int(v) for k, v in dict(raw_cnt).items()}
+                        raw_counts_by_basis[basis].append(cnt)
+                        target_arr[i] = pauli_expectations_from_bitstring_counts(
+                            cnt, num_qubits=NUM_QUBITS
+                        )
+            else:
+                pubs = []
+                for basis in ("X", "Y", "Z"):
+                    isa_qc, _, _ = transpile_circuit_for_hardware_patch(
+                        basis_qcs[basis], backend, patch_info
+                    )
+                    p_arr = _order_param_array_for_circuit(isa_qc, X_all, is_compute_uncompute=False)
+                    pubs.append((isa_qc, p_arr))
+                job = sampler.run(pubs, shots=shots)
+                result = job.result()
+                t_done = dt.datetime.now(dt.timezone.utc).isoformat()
+                wall_s = time.perf_counter() - t0
+                billed_s = _extract_job_quantum_seconds(job)
+                job_id = str(job.job_id()) if callable(getattr(job, "job_id", None)) else "unknown"
+
+                raw_counts_by_basis = {"X": [], "Y": [], "Z": []}
+                ex = np.empty((n_ev, NUM_QUBITS), dtype=np.float64)
+                ey = np.empty((n_ev, NUM_QUBITS), dtype=np.float64)
+                ez = np.empty((n_ev, NUM_QUBITS), dtype=np.float64)
+                for b_idx, (basis, target_arr) in enumerate((("X", ex), ("Y", ey), ("Z", ez))):
+                    pub_res = result[b_idx]
+                    for i in range(n_ev):
+                        cnt = _extract_counts_from_pub_result(pub_res, i)
+                        raw_counts_by_basis[basis].append(cnt)
+                        target_arr[i] = pauli_expectations_from_bitstring_counts(
+                            cnt, num_qubits=NUM_QUBITS
+                        )
 
             bloch_all = np.empty((n_ev, 3 * NUM_QUBITS), dtype=np.float64)
             for q in range(NUM_QUBITS):
@@ -3667,26 +4044,70 @@ def run_qpu_submit(
             X_fqk = qpu_splits["fqk"]["X_ang"]
             n_ev = X_fqk.shape[0]
             iu, ju = np.triu_indices(n_ev)
+            n_pairs = len(iu)
             cu_qc = build_fqk_compute_uncompute_circuit(entry.circuit, num_qubits=NUM_QUBITS)
-            isa_cu, _, _ = transpile_circuit_for_hardware_patch(cu_qc, backend, patch_info)
-            p_arr = _order_param_array_for_circuit(
-                isa_cu, X_fqk[iu], is_compute_uncompute=True, X_b=X_fqk[ju]
-            )
-            job = sampler.run([(isa_cu, p_arr)], shots=shots)
-            result = job.result()
-            t_done = dt.datetime.now(dt.timezone.utc).isoformat()
-            wall_s = time.perf_counter() - t0
-            billed_s = _extract_job_quantum_seconds(job)
 
-            pub_res = result[0]
-            raw_counts_pairs: list[dict[str, int]] = []
-            K_qpu = np.zeros((n_ev, n_ev), dtype=np.float64)
-            for idx_pair, (i, j) in enumerate(zip(iu.tolist(), ju.tolist())):
-                cnt = _extract_counts_from_pub_result(pub_res, idx_pair)
-                raw_counts_pairs.append(cnt)
-                val = p0_from_bitstring_counts(cnt, num_qubits=NUM_QUBITS)
-                K_qpu[i, j] = val
-                K_qpu[j, i] = val
+            if use_isolated_bridge:
+                ab_names = [f"a_{i}" for i in range(NUM_QUBITS)] + [
+                    f"b_{i}" for i in range(NUM_QUBITS)
+                ]
+                X_pairs = np.hstack([X_fqk[iu], X_fqk[ju]])
+                bridge_resp = _run_isolated_qpu_bridge_job(
+                    job_tag=jtag,
+                    backend_name=backend_name,
+                    selected_physical_qubits=patch_info["physical_qubits"],
+                    shots=shots,
+                    logical_pub_circuits=[("compute_uncompute", cu_qc, X_pairs, ab_names)],
+                    bridge_tmp_dir=bridge_tmp_dir,
+                    enable_dd=True,
+                )
+                t_done = dt.datetime.now(dt.timezone.utc).isoformat()
+                wall_s = time.perf_counter() - t0
+                billed_s = _parse_usage_seconds(bridge_resp.get("billed_qpu_seconds"))
+                if billed_s is None:
+                    billed_s = _parse_usage_seconds(bridge_resp.get("raw_usage_metrics"))
+                job_id = str(bridge_resp.get("job_id") or "unknown")
+                dd_enabled = bool(bridge_resp.get("dd_enabled", False))
+                qiskit_bridge_version = str(bridge_resp.get("qiskit_version") or "unknown")
+                runtime_bridge_version = str(
+                    bridge_resp.get("qiskit_ibm_runtime_version") or "unknown"
+                )
+                pub_transpiled_stats = bridge_resp.get("pub_transpiled_stats")
+                counts_by_pub = bridge_resp["counts_by_pub"]
+                if len(counts_by_pub) != 1 or len(counts_by_pub[0]) != n_pairs:
+                    raise RuntimeError(
+                        f"Bridge returned unexpected FQK counts shape for '{jtag}': "
+                        f"n_pubs={len(counts_by_pub)}, expected 1 PUB of {n_pairs} pairs."
+                    )
+                raw_counts_pairs: list[dict[str, int]] = []
+                K_qpu = np.zeros((n_ev, n_ev), dtype=np.float64)
+                for idx_pair, (i, j) in enumerate(zip(iu.tolist(), ju.tolist())):
+                    cnt = {str(k): int(v) for k, v in dict(counts_by_pub[0][idx_pair]).items()}
+                    raw_counts_pairs.append(cnt)
+                    val = p0_from_bitstring_counts(cnt, num_qubits=NUM_QUBITS)
+                    K_qpu[i, j] = val
+                    K_qpu[j, i] = val
+            else:
+                isa_cu, _, _ = transpile_circuit_for_hardware_patch(cu_qc, backend, patch_info)
+                p_arr = _order_param_array_for_circuit(
+                    isa_cu, X_fqk[iu], is_compute_uncompute=True, X_b=X_fqk[ju]
+                )
+                job = sampler.run([(isa_cu, p_arr)], shots=shots)
+                result = job.result()
+                t_done = dt.datetime.now(dt.timezone.utc).isoformat()
+                wall_s = time.perf_counter() - t0
+                billed_s = _extract_job_quantum_seconds(job)
+                job_id = str(job.job_id()) if callable(getattr(job, "job_id", None)) else "unknown"
+
+                pub_res = result[0]
+                raw_counts_pairs = []
+                K_qpu = np.zeros((n_ev, n_ev), dtype=np.float64)
+                for idx_pair, (i, j) in enumerate(zip(iu.tolist(), ju.tolist())):
+                    cnt = _extract_counts_from_pub_result(pub_res, idx_pair)
+                    raw_counts_pairs.append(cnt)
+                    val = p0_from_bitstring_counts(cnt, num_qubits=NUM_QUBITS)
+                    K_qpu[i, j] = val
+                    K_qpu[j, i] = val
 
             npz_path = qpu_raw_dir / f"{jtag}.npz"
             np.savez_compressed(
@@ -3697,11 +4118,7 @@ def run_qpu_submit(
                 raw_counts_json=np.array(json.dumps(raw_counts_pairs), dtype=object),
             )
 
-        if billed_s is not None:
-            total_billed += float(billed_s)
-
-        job_id = str(job.job_id()) if callable(getattr(job, "job_id", None)) else "unknown"
-        manifest["jobs"][jtag] = {
+        job_record: dict[str, Any] = {
             "job_tag": jtag,
             "qpu_part": part,
             "model_id": model_id,
@@ -3716,16 +4133,34 @@ def run_qpu_submit(
             "completed_utc": t_done,
             "wall_time_s": float(wall_s),
             "estimated_qpu_seconds": float(job_spec["estimated_qpu_seconds"]),
+            "billed_qpu_seconds": billed_s,
             "billed_quantum_seconds": billed_s,
+            "qiskit_bridge_version": qiskit_bridge_version,
+            "runtime_bridge_version": runtime_bridge_version,
             "raw_file_relative": to_repo_relative_path(npz_path, fallback_base=output_dir),
         }
+        if pub_transpiled_stats is not None:
+            job_record["pub_transpiled_stats"] = pub_transpiled_stats
+
+        manifest["jobs"][jtag] = job_record
+        total_billed_all = float(
+            sum(
+                float(
+                    j.get("billed_qpu_seconds")
+                    if j.get("billed_qpu_seconds") is not None
+                    else (j.get("billed_quantum_seconds") or 0.0)
+                )
+                for j in manifest["jobs"].values()
+            )
+        )
+        manifest["total_billed_qpu_seconds"] = total_billed_all
+        manifest["total_billed_quantum_seconds"] = total_billed_all
         manifest_path.write_text(json.dumps(_json_safe(manifest), indent=2) + "\n", encoding="utf-8")
         print(
             f"[{EXPERIMENT_NAME}] Persisted QPU job '{jtag}' (job_id={job_id}, "
-            f"billed_s={billed_s}, wall_s={wall_s:.2f})."
+            f"billed_s={billed_s}, wall_s={wall_s:.2f}, bridge_runtime={runtime_bridge_version})."
         )
 
-    manifest["total_billed_quantum_seconds"] = float(total_billed)
     manifest_path.write_text(json.dumps(_json_safe(manifest), indent=2) + "\n", encoding="utf-8")
     return manifest
 
@@ -3901,7 +4336,12 @@ def run_subgroup4_qpu_analysis(
         if npz_path.is_file():
             qpu_completed_count += 1
             jmeta = saved_jobs.get(jtag, {})
-            billed = float(jmeta.get("billed_quantum_seconds") or 0.0)
+            billed_val = (
+                jmeta.get("billed_qpu_seconds")
+                if jmeta.get("billed_qpu_seconds") is not None
+                else jmeta.get("billed_quantum_seconds")
+            )
+            billed = float(billed_val or 0.0)
             total_billed_s += billed
             data = np.load(npz_path, allow_pickle=True)
             R_all_qpu = np.asarray(data["bloch_all"], dtype=np.float64)
@@ -4054,7 +4494,12 @@ def run_subgroup4_qpu_analysis(
         if npz_path.is_file():
             qpu_completed_count += 1
             jmeta = saved_jobs.get(jtag, {})
-            billed = float(jmeta.get("billed_quantum_seconds") or 0.0)
+            billed_val = (
+                jmeta.get("billed_qpu_seconds")
+                if jmeta.get("billed_qpu_seconds") is not None
+                else jmeta.get("billed_quantum_seconds")
+            )
+            billed = float(billed_val or 0.0)
             total_billed_s += billed
             data = np.load(npz_path, allow_pickle=True)
             K_qpu = np.asarray(data["K_qpu"], dtype=np.float64)
