@@ -18,7 +18,9 @@ from ga_qsvm.cli.hardware_validation import build_parser as build_exp06_parser
 from ga_qsvm.experiments.hardware_validation import (
     NUM_QUBITS,
     _extract_job_quantum_seconds,
+    _log_exp06_wandb,
     _order_param_array_for_circuit,
+    _sanitize_dataframe_for_wandb_table,
     apply_asymmetric_readout_to_probs,
     build_exp06_circuit_catalog,
     build_fqk_compute_uncompute_circuit,
@@ -892,4 +894,233 @@ def test_run_qpu_submit_isolated_bridge_subprocess_mocked(
         assert "pub_transpiled_stats" in rec
 
     assert manifest["total_billed_qpu_seconds"] == pytest.approx(4.0, abs=1e-12)
+    _assert_no_absolute_paths_in_dir(out_dir)
+
+
+# ---------------------------------------------------------------------------
+# 9. W&B Table Sanitization (Mixed `shots` + `inf`) & `--stage analyze` Reload
+# ---------------------------------------------------------------------------
+
+
+def _make_offline_wandb_stub(real_wandb: Any) -> tuple[Any, dict[str, Any]]:
+    """Build an offline W&B module stub that uses real wandb.Table with zero network calls."""
+    recorded: dict[str, Any] = {
+        "runs": [],
+        "logged": [],
+        "artifacts": [],
+    }
+
+    class _FakeArtifact:
+        def __init__(self, name: str, type: str, metadata: dict[str, Any] | None = None) -> None:
+            self.name = name
+            self.type = type
+            self.metadata = metadata or {}
+            self.dirs: list[tuple[str, str]] = []
+            self.files: list[tuple[str, str]] = []
+
+        def add_dir(self, local_path: str, name: str) -> None:
+            self.dirs.append((local_path, name))
+
+        def add_file(self, local_path: str, name: str) -> None:
+            self.files.append((local_path, name))
+
+    class _FakeRun:
+        def __init__(self, job_type: str, name: str) -> None:
+            self.job_type = job_type
+            self.name = name
+
+        def log_artifact(self, artifact: _FakeArtifact) -> None:
+            recorded["artifacts"].append(artifact)
+
+    class _FakeImage:
+        def __init__(self, path: str) -> None:
+            self.path = path
+
+    class _FakeWandb:
+        Table = real_wandb.Table
+        Image = _FakeImage
+        Artifact = _FakeArtifact
+
+        @staticmethod
+        def init(**kwargs: Any) -> _FakeRun:
+            run = _FakeRun(job_type=str(kwargs.get("job_type", "")), name=str(kwargs.get("name", "")))
+            recorded["runs"].append(kwargs)
+            return run
+
+        @staticmethod
+        def log(payload: dict[str, Any]) -> None:
+            recorded["logged"].append(payload)
+
+        @staticmethod
+        def finish() -> None:
+            return None
+
+    return _FakeWandb, recorded
+
+
+def test_wandb_table_sanitization_handles_mixed_shots_and_inf_offline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import wandb
+
+    monkeypatch.delenv("WANDB_MODE", raising=False)
+
+    df_table02 = pd.DataFrame(
+        {
+            "backend_name": ["fake_fez", "fake_fez", "fake_fez"],
+            "model_id": ["ga_pqk_pareto3d_knee"] * 3,
+            "kernel": ["pqk"] * 3,
+            "shots": [64, 4096, "inf"],
+            "shots_numeric": [64.0, 4096.0, float("inf")],
+            "snr_shot_mean": [2.4, 15.8, float("inf")],
+            "neg_inf_check": [-float("inf"), 1.0, 2.0],
+            "roc_auc_mean": [0.74, 0.79, 0.80],
+            "n_seeds": [5, 5, 5],
+            "is_best": [False, False, True],
+            "notes": ["low", None, np.nan],
+        }
+    )
+
+    # Confirm raw mixed-type DataFrame reproduces the W&B TypeError
+    with pytest.raises(TypeError, match="shots"):
+        wandb.Table(dataframe=df_table02)
+
+    sanitized = _sanitize_dataframe_for_wandb_table(df_table02)
+
+    # Original DataFrame must remain untouched
+    assert df_table02["shots"].iloc[0] == 64
+    assert np.isinf(df_table02["shots_numeric"].iloc[2])
+
+    # Object/mixed columns become uniform str with None for missing values
+    assert sanitized["shots"].tolist() == ["64", "4096", "inf"]
+    assert all(isinstance(v, str) for v in sanitized["shots"].tolist())
+    assert sanitized["notes"].tolist() == ["low", None, None]
+
+    # Numeric columns remain clean float/int with inf/-inf converted to NaN
+    assert pd.api.types.is_float_dtype(sanitized["shots_numeric"])
+    assert pd.api.types.is_float_dtype(sanitized["snr_shot_mean"])
+    assert pd.api.types.is_float_dtype(sanitized["neg_inf_check"])
+    assert pd.api.types.is_integer_dtype(sanitized["n_seeds"])
+    assert pd.api.types.is_bool_dtype(sanitized["is_best"])
+    assert not np.isinf(sanitized["shots_numeric"].to_numpy()).any()
+    assert not np.isinf(sanitized["snr_shot_mean"].to_numpy()).any()
+    assert not np.isinf(sanitized["neg_inf_check"].to_numpy()).any()
+    assert pd.isna(sanitized["shots_numeric"].iloc[2])
+    assert pd.isna(sanitized["snr_shot_mean"].iloc[2])
+    assert pd.isna(sanitized["neg_inf_check"].iloc[0])
+
+    # Real wandb.Table ingestion succeeds cleanly offline
+    real_tbl = wandb.Table(dataframe=sanitized)
+    assert len(real_tbl.data) == 3
+    assert [row[3] for row in real_tbl.data] == ["64", "4096", "inf"]
+
+    # End-to-end _log_exp06_wandb call against real wandb.Table with zero network
+    out_dir = tmp_path / "exp06_wandb_unit"
+    (out_dir / "tables").mkdir(parents=True)
+    (out_dir / "figures").mkdir(parents=True)
+    (out_dir / "exp06_summary.json").write_text("{}", encoding="utf-8")
+
+    fake_wb, recorded = _make_offline_wandb_stub(wandb)
+    res = _log_exp06_wandb(
+        enable_wandb=True,
+        wandb_entity="test-entity",
+        wandb_project="test-project",
+        wandb_group="exp06-hardware-validation",
+        stage="offline",
+        dry_run=True,
+        hardware={"cpu_count": 2, "n_jobs_requested": 1, "n_jobs_effective": 1, "ram_gb": 8.0},
+        output_dir=out_dir,
+        summary={
+            "encoder": "quantile_uniform_0_pi",
+            "backend_target": "ibm_fez",
+            "qpu_highlights": {"status": "pending_qpu_execution"},
+            "timings": {"total_pipeline_wall_time_s": 1.0},
+            "qpu_usage_seconds": 0.0,
+        },
+        tables={"table02": df_table02},
+        figures={},
+        wandb_module=fake_wb,
+    )
+    assert res["logged"] is True
+    assert res["artifact_name"] == "exp06-hardware-results"
+    assert len(recorded["runs"]) == 2  # finite-shot-ablation + experiment-summary
+    tbl_payload = recorded["logged"][0]["finite-shot-ablation/table02"]
+    assert isinstance(tbl_payload, wandb.Table)
+    assert len(tbl_payload.data) == 3
+
+
+def test_stage_analyze_reloads_offline_artifacts_and_logs_all_subgroups(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import wandb
+    import ga_qsvm.experiments.hardware_validation as hv
+
+    monkeypatch.delenv("WANDB_MODE", raising=False)
+
+    ds_dir = _make_synthetic_susy_dataset_dir(tmp_path)
+    out_dir = tmp_path / "exp06_analyze_reload"
+
+    # 1. Produce complete offline artifacts (Subgroups 1-3 + Subgroup 4 preview)
+    res_off = run_hardware_validation_experiment(
+        stage="offline",
+        dataset_dir=ds_dir,
+        output_dir=out_dir,
+        dry_run=True,
+        n_jobs=1,
+        enable_wandb=False,
+    )
+    off_summary_on_disk = json.loads((out_dir / "exp06_summary.json").read_text(encoding="utf-8"))
+    assert off_summary_on_disk["transpilation_highlights"]
+    assert off_summary_on_disk["shot_ablation_highlights"]
+    assert off_summary_on_disk["fakebackend_highlights"]
+
+    # 2. Guard against re-running Subgroups 1-3 during --stage analyze
+    def _forbid_offline(*args: Any, **kwargs: Any) -> Any:
+        raise AssertionError("Subgroups 1-3 must NOT re-run during --stage analyze")
+
+    monkeypatch.setattr(hv, "run_subgroup1_transpilation_audit", _forbid_offline)
+    monkeypatch.setattr(hv, "run_subgroups2_and_3_offline", _forbid_offline)
+
+    # 3. Run --stage analyze with offline W&B stub backed by real wandb.Table
+    fake_wb, recorded = _make_offline_wandb_stub(wandb)
+    res_ana = run_hardware_validation_experiment(
+        stage="analyze",
+        dataset_dir=ds_dir,
+        output_dir=out_dir,
+        dry_run=True,
+        n_jobs=1,
+        enable_wandb=True,
+        wandb_module=fake_wb,
+    )
+
+    # All 4 tables and 4 figures are present in result and unified exp06_summary.json
+    assert set(res_ana["tables"].keys()) == {"table01", "table02", "table03", "table04"}
+    assert set(res_ana["figures"].keys()) == {"fig01", "fig02", "fig03", "fig04"}
+    summary = json.loads((out_dir / "exp06_summary.json").read_text(encoding="utf-8"))
+    assert summary["stage"] == "analyze"
+    assert set(summary["artifacts"]["tables"].keys()) == {"table01", "table02", "table03", "table04"}
+    assert set(summary["artifacts"]["figures"].keys()) == {"fig01", "fig02", "fig03", "fig04"}
+    assert summary["transpilation_highlights"] == off_summary_on_disk["transpilation_highlights"]
+    assert summary["shot_ablation_highlights"] == off_summary_on_disk["shot_ablation_highlights"]
+    assert summary["fakebackend_highlights"] == off_summary_on_disk["fakebackend_highlights"]
+    assert "subgroup1_transpilation_s" in summary["timings"]
+    assert "subgroups2_3_offline_s" in summary["timings"]
+    assert "subgroup4_analyze_s" in summary["timings"]
+
+    # W&B logged all 4 subgroups + master summary + exp06-hardware-results artifact
+    job_types = [r["job_type"] for r in recorded["runs"]]
+    assert job_types == [
+        "hardware-transpilation-audit",
+        "finite-shot-ablation",
+        "calibrated-fakebackend-benchmark",
+        "ibm-qpu-validation",
+        "experiment-summary",
+    ]
+    assert len(recorded["artifacts"]) == 1
+    assert recorded["artifacts"][0].name == "exp06-hardware-results"
+    logged_keys = {k for payload in recorded["logged"] for k in payload.keys()}
+    assert "hardware-transpilation-audit/table01" in logged_keys
+    assert "finite-shot-ablation/table02" in logged_keys
+    assert "calibrated-fakebackend-benchmark/table03" in logged_keys
+    assert "ibm-qpu-validation/table04" in logged_keys
     _assert_no_absolute_paths_in_dir(out_dir)

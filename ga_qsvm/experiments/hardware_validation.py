@@ -2397,29 +2397,36 @@ def run_subgroup1_transpilation_audit(
                 )
 
     df = pd.DataFrame(rows)
-    highlights: dict[str, Any] = {}
-    if not df.empty:
-        fm = df[df["circuit_form"] == "feature_map"]
-        for b_key in df["backend_key"].unique():
-            sub = fm[fm["backend_key"] == b_key]
-            if sub.empty:
-                continue
-            shallowest = sub.sort_values(["native_2q_count", "transpiled_depth"]).iloc[0]
-            deepest = sub.sort_values(["native_2q_count", "transpiled_depth"], ascending=False).iloc[0]
-            highlights[b_key] = {
-                "backend_name": str(shallowest["backend_name"]),
-                "processor_family": str(shallowest["processor_family"]),
-                "patch_physical_qubits": str(shallowest["selected_physical_qubits"]),
-                "patch_mean_t2_us": float(shallowest["patch_mean_t2_us"]),
-                "shallowest_model": str(shallowest["model_id"]),
-                "shallowest_2q": int(shallowest["native_2q_count"]),
-                "shallowest_duration_us": float(shallowest["estimated_duration_us"]),
-                "deepest_model": str(deepest["model_id"]),
-                "deepest_2q": int(deepest["native_2q_count"]),
-                "deepest_duration_us": float(deepest["estimated_duration_us"]),
-                "max_duration_to_t2_ratio": float(sub["duration_to_t2_ratio"].max()),
-            }
+    highlights = _compute_transpilation_highlights(df)
     return df, highlights
+
+
+def _compute_transpilation_highlights(df: pd.DataFrame) -> dict[str, Any]:
+    """Derive Subgroup 1 summary highlights from table01 DataFrame."""
+    highlights: dict[str, Any] = {}
+    if df is None or df.empty or "circuit_form" not in df.columns:
+        return highlights
+    fm = df[df["circuit_form"] == "feature_map"]
+    for b_key in df["backend_key"].dropna().unique():
+        sub = fm[fm["backend_key"] == b_key]
+        if sub.empty:
+            continue
+        shallowest = sub.sort_values(["native_2q_count", "transpiled_depth"]).iloc[0]
+        deepest = sub.sort_values(["native_2q_count", "transpiled_depth"], ascending=False).iloc[0]
+        highlights[str(b_key)] = {
+            "backend_name": str(shallowest["backend_name"]),
+            "processor_family": str(shallowest["processor_family"]),
+            "patch_physical_qubits": str(shallowest["selected_physical_qubits"]),
+            "patch_mean_t2_us": float(shallowest["patch_mean_t2_us"]),
+            "shallowest_model": str(shallowest["model_id"]),
+            "shallowest_2q": int(shallowest["native_2q_count"]),
+            "shallowest_duration_us": float(shallowest["estimated_duration_us"]),
+            "deepest_model": str(deepest["model_id"]),
+            "deepest_2q": int(deepest["native_2q_count"]),
+            "deepest_duration_us": float(deepest["estimated_duration_us"]),
+            "max_duration_to_t2_ratio": float(sub["duration_to_t2_ratio"].max()),
+        }
+    return highlights
 
 
 # ---------------------------------------------------------------------------
@@ -3183,43 +3190,8 @@ def run_subgroups2_and_3_offline(
     df_mcnemar = pd.DataFrame(mcnemar_rows)
 
     # Structured highlights for exp06_summary.json
-    shot_highlights: dict[str, Any] = {}
-    if not df_table02.empty:
-        for kern in ("pqk", "fqk"):
-            sub = df_table02[df_table02["kernel"] == kern]
-            if sub.empty:
-                continue
-            low_s = sub[sub["shots"].astype(str) == "64"]
-            hi_s = sub[sub["shots"].astype(str) == str(benchmark_shots)]
-            shot_highlights[kern] = {
-                "best_at_benchmark_shots": (
-                    hi_s.sort_values("roc_auc_mean", ascending=False).iloc[0].to_dict()
-                    if not hi_s.empty
-                    else None
-                ),
-                "mean_snr_at_64_shots": float(
-                    low_s["snr_shot_mean"].replace([np.inf, -np.inf], np.nan).mean()
-                )
-                if not low_s.empty
-                else None,
-                "mean_snr_at_benchmark_shots": float(
-                    hi_s["snr_shot_mean"].replace([np.inf, -np.inf], np.nan).mean()
-                )
-                if not hi_s.empty
-                else None,
-            }
-
-    fakebackend_highlights: dict[str, Any] = {}
-    if not df_table03.empty:
-        for b_key in df_table03["backend_key"].unique():
-            sub = df_table03[df_table03["backend_key"] == b_key]
-            best_row = sub.sort_values("roc_auc_mean", ascending=False).iloc[0]
-            fakebackend_highlights[b_key] = {
-                "best_model_id": str(best_row["model_id"]),
-                "best_protocol": str(best_row["protocol"]),
-                "best_roc_auc_mean": float(best_row["roc_auc_mean"]),
-                "best_accuracy_mean": float(best_row["accuracy_mean"]),
-            }
+    shot_highlights = _compute_shot_highlights(df_table02, benchmark_shots=benchmark_shots)
+    fakebackend_highlights = _compute_fakebackend_highlights(df_table03)
 
     return {
         "table02": df_table02,
@@ -3232,6 +3204,68 @@ def run_subgroups2_and_3_offline(
         "fakebackend_highlights": fakebackend_highlights,
         "sim_wall_time_s": float(sim_wall_s),
     }
+
+
+def _compute_shot_highlights(
+    df_table02: pd.DataFrame, *, benchmark_shots: int | None = None
+) -> dict[str, Any]:
+    """Derive Subgroup 2 finite-shot highlights from table02 DataFrame."""
+    shot_highlights: dict[str, Any] = {}
+    if df_table02 is None or df_table02.empty or "kernel" not in df_table02.columns:
+        return shot_highlights
+    if benchmark_shots is None:
+        finite_shots = pd.to_numeric(df_table02["shots"], errors="coerce").dropna()
+        benchmark_shots = int(finite_shots.max()) if not finite_shots.empty else 4096
+    for kern in ("pqk", "fqk"):
+        sub = df_table02[df_table02["kernel"] == kern]
+        if sub.empty:
+            continue
+        shots_str = sub["shots"].astype(str)
+        low_s = sub[shots_str == "64"]
+        hi_s = sub[shots_str == str(benchmark_shots)]
+        if hi_s.empty:
+            finite_sub = sub[shots_str != "inf"]
+            if not finite_sub.empty:
+                max_sh = pd.to_numeric(finite_sub["shots"], errors="coerce").max()
+                if pd.notna(max_sh):
+                    hi_s = finite_sub[pd.to_numeric(finite_sub["shots"], errors="coerce") == max_sh]
+        shot_highlights[kern] = {
+            "best_at_benchmark_shots": (
+                hi_s.sort_values("roc_auc_mean", ascending=False).iloc[0].to_dict()
+                if not hi_s.empty
+                else None
+            ),
+            "mean_snr_at_64_shots": float(
+                low_s["snr_shot_mean"].replace([np.inf, -np.inf], np.nan).mean()
+            )
+            if not low_s.empty
+            else None,
+            "mean_snr_at_benchmark_shots": float(
+                hi_s["snr_shot_mean"].replace([np.inf, -np.inf], np.nan).mean()
+            )
+            if not hi_s.empty
+            else None,
+        }
+    return shot_highlights
+
+
+def _compute_fakebackend_highlights(df_table03: pd.DataFrame) -> dict[str, Any]:
+    """Derive Subgroup 3 calibrated FakeBackend highlights from table03 DataFrame."""
+    fakebackend_highlights: dict[str, Any] = {}
+    if df_table03 is None or df_table03.empty or "backend_key" not in df_table03.columns:
+        return fakebackend_highlights
+    for b_key in df_table03["backend_key"].dropna().unique():
+        sub = df_table03[df_table03["backend_key"] == b_key]
+        if sub.empty:
+            continue
+        best_row = sub.sort_values("roc_auc_mean", ascending=False).iloc[0]
+        fakebackend_highlights[str(b_key)] = {
+            "best_model_id": str(best_row["model_id"]),
+            "best_protocol": str(best_row["protocol"]),
+            "best_roc_auc_mean": float(best_row["roc_auc_mean"]),
+            "best_accuracy_mean": float(best_row["accuracy_mean"]),
+        }
+    return fakebackend_highlights
 
 
 # ---------------------------------------------------------------------------
@@ -4858,6 +4892,52 @@ def _plot_fig04_ideal_vs_fakebackend_vs_qpu(
 # ---------------------------------------------------------------------------
 
 
+def _sanitize_dataframe_for_wandb_table(df: pd.DataFrame) -> pd.DataFrame:
+    """Return a W&B-safe copy of df with uniform column types and finite numerics."""
+    out = df.copy()
+    for col in out.columns:
+        series = out[col]
+        if pd.api.types.is_bool_dtype(series):
+            if series.isna().any():
+                out[col] = pd.Series(
+                    [bool(v) if pd.notna(v) else None for v in series.tolist()],
+                    index=out.index,
+                    dtype=object,
+                )
+            else:
+                out[col] = series.astype(bool)
+        elif pd.api.types.is_integer_dtype(series):
+            if series.isna().any():
+                out[col] = pd.Series(
+                    [int(v) if pd.notna(v) else None for v in series.tolist()],
+                    index=out.index,
+                    dtype=object,
+                )
+            else:
+                out[col] = series.astype(np.int64)
+        elif pd.api.types.is_numeric_dtype(series):
+            arr = pd.to_numeric(series, errors="coerce").to_numpy(dtype=np.float64, copy=True)
+            arr[~np.isfinite(arr)] = np.nan
+            out[col] = pd.Series(arr, index=out.index, dtype=np.float64)
+        else:
+            # Object, string, categorical, or mixed-type columns -> uniform str / None
+            cleaned: list[str | None] = []
+            for v in series.tolist():
+                if v is None:
+                    cleaned.append(None)
+                else:
+                    try:
+                        is_missing = bool(pd.isna(v))
+                    except Exception:
+                        is_missing = False
+                    if is_missing:
+                        cleaned.append(None)
+                    else:
+                        cleaned.append(str(v))
+            out[col] = pd.Series(cleaned, index=out.index, dtype=object)
+    return out
+
+
 def _log_exp06_wandb(
     *,
     enable_wandb: bool,
@@ -4921,15 +5001,19 @@ def _log_exp06_wandb(
         try:
             payload: dict[str, Any] = {}
             if df is not None and not df.empty and getattr(wb, "Table", None) is not None:
-                payload[f"{subgroup}/{t_key}"] = wb.Table(dataframe=df.head(500))
+                payload[f"{subgroup}/{t_key}"] = wb.Table(
+                    dataframe=_sanitize_dataframe_for_wandb_table(df.head(500))
+                )
             if fig_entry is not None and getattr(wb, "Image", None) is not None:
-                png_path = Path(fig_entry["png"])
-                if not png_path.is_file():
-                    png_path = output_dir / Path(fig_entry["png"]).name
-                if not png_path.is_file():
-                    png_path = output_dir / "figures" / Path(fig_entry["png"]).name
-                if png_path.is_file():
-                    payload[f"{subgroup}/{f_key}"] = wb.Image(str(png_path))
+                png_rel = fig_entry.get("png")
+                if png_rel:
+                    png_path = Path(png_rel)
+                    if not png_path.is_file():
+                        png_path = output_dir / Path(png_rel).name
+                    if not png_path.is_file():
+                        png_path = output_dir / "figures" / Path(png_rel).name
+                    if png_path.is_file():
+                        payload[f"{subgroup}/{f_key}"] = wb.Image(str(png_path))
             if payload:
                 wb.log(_json_safe(payload))
         finally:
@@ -4996,6 +5080,115 @@ def _log_exp06_wandb(
 # ---------------------------------------------------------------------------
 # Master Experiment 6 Orchestrator
 # ---------------------------------------------------------------------------
+
+OFFLINE_TABLE_SPECS: tuple[tuple[str, str], ...] = (
+    ("table01", "table01_hardware_transpilation_audit"),
+    ("table02", "table02_finite_shot_ablation"),
+    ("table03", "table03_calibrated_fakebackend_benchmark"),
+)
+
+OFFLINE_FIGURE_SPECS: tuple[tuple[str, str], ...] = (
+    ("fig01", "fig01_hardware_transpilation_overhead"),
+    ("fig02", "fig02_finite_shot_curves_and_snr"),
+    ("fig03", "fig03_eagle_vs_heron_sim_to_real"),
+)
+
+
+def _reload_existing_offline_artifacts(
+    *,
+    out_path: Path,
+    tables_dir: Path,
+    figures_dir: Path,
+    dry_run: bool,
+) -> dict[str, Any]:
+    """Reload existing Subgroup 1-3 tables, figures, and cached summary metadata without re-running them."""
+    reloaded_tables: dict[str, pd.DataFrame] = {}
+    reloaded_figures: dict[str, dict[str, str]] = {}
+    reloaded_timings: dict[str, Any] = {}
+    transpilation_highlights: dict[str, Any] = {}
+    shot_highlights: dict[str, Any] = {}
+    fakebackend_highlights: dict[str, Any] = {}
+    qpu_highlights: dict[str, Any] | None = None
+    preflight_summary: dict[str, Any] | None = None
+
+    summary_path = out_path / "exp06_summary.json"
+    if summary_path.is_file():
+        try:
+            prev = json.loads(summary_path.read_text(encoding="utf-8"))
+            if isinstance(prev, dict):
+                if isinstance(prev.get("transpilation_highlights"), dict):
+                    transpilation_highlights = dict(prev["transpilation_highlights"])
+                if isinstance(prev.get("shot_ablation_highlights"), dict):
+                    shot_highlights = dict(prev["shot_ablation_highlights"])
+                if isinstance(prev.get("fakebackend_highlights"), dict):
+                    fakebackend_highlights = dict(prev["fakebackend_highlights"])
+                if isinstance(prev.get("qpu_highlights"), dict):
+                    qpu_highlights = dict(prev["qpu_highlights"])
+                if isinstance(prev.get("qpu_preflight_summary"), dict):
+                    preflight_summary = dict(prev["qpu_preflight_summary"])
+                prev_timings = prev.get("timings")
+                if isinstance(prev_timings, dict):
+                    for k, v in prev_timings.items():
+                        if k != "total_pipeline_wall_time_s":
+                            reloaded_timings[str(k)] = v
+        except Exception:
+            pass
+
+    if preflight_summary is None:
+        preflight_path = out_path / "qpu_preflight_plan.json"
+        if preflight_path.is_file():
+            try:
+                plan_data = json.loads(preflight_path.read_text(encoding="utf-8"))
+                if isinstance(plan_data, dict) and "total_jobs" in plan_data:
+                    preflight_summary = {
+                        "total_jobs": plan_data["total_jobs"],
+                        "total_circuits": plan_data["total_circuits"],
+                        "total_estimated_qpu_seconds": plan_data["total_estimated_qpu_seconds"],
+                        "within_budget": plan_data["within_budget"],
+                    }
+            except Exception:
+                pass
+
+    for t_key, stem in OFFLINE_TABLE_SPECS:
+        csv_path = tables_dir / f"{stem}.csv"
+        if csv_path.is_file():
+            try:
+                reloaded_tables[t_key] = pd.read_csv(csv_path)
+            except Exception:
+                pass
+
+    for f_key, stem in OFFLINE_FIGURE_SPECS:
+        pdf_path = figures_dir / f"{stem}.pdf"
+        png_path = figures_dir / f"{stem}.png"
+        entry: dict[str, str] = {}
+        if pdf_path.is_file():
+            entry["pdf"] = to_repo_relative_path(pdf_path, fallback_base=out_path)
+        if png_path.is_file():
+            entry["png"] = to_repo_relative_path(png_path, fallback_base=out_path)
+        if entry:
+            reloaded_figures[f_key] = entry
+
+    # Recompute highlights from reloaded CSVs if prior summary did not store them
+    if not transpilation_highlights and "table01" in reloaded_tables:
+        transpilation_highlights = _compute_transpilation_highlights(reloaded_tables["table01"])
+    if not shot_highlights and "table02" in reloaded_tables:
+        benchmark_shots = 1024 if dry_run else 4096
+        shot_highlights = _compute_shot_highlights(
+            reloaded_tables["table02"], benchmark_shots=benchmark_shots
+        )
+    if not fakebackend_highlights and "table03" in reloaded_tables:
+        fakebackend_highlights = _compute_fakebackend_highlights(reloaded_tables["table03"])
+
+    return {
+        "tables": reloaded_tables,
+        "figures": reloaded_figures,
+        "timings": reloaded_timings,
+        "transpilation_highlights": transpilation_highlights,
+        "shot_highlights": shot_highlights,
+        "fakebackend_highlights": fakebackend_highlights,
+        "qpu_highlights": qpu_highlights,
+        "preflight_summary": preflight_summary,
+    }
 
 
 def _log_hardware_banner_exp06(hw: dict[str, Any], stage: str, backend_name: str) -> None:
@@ -5121,6 +5314,8 @@ def run_hardware_validation_experiment(
     fakebackend_highlights: dict[str, Any] = {}
     qpu_highlights: dict[str, Any] = {"status": "pending_qpu_execution", "n_qpu_jobs_persisted": 0}
     preflight_plan: dict[str, Any] | None = None
+    preflight_summary: dict[str, Any] | None = None
+    preserved_summary_figures: dict[str, dict[str, str]] = {}
     qpu_manifest: dict[str, Any] | None = None
 
     # --- Offline Subgroups 1, 2, 3 ---
@@ -5185,6 +5380,24 @@ def run_hardware_validation_experiment(
 
         figures["fig02"] = _plot_fig02_finite_shot_curves_and_snr(s23["table02"], figures_dir, out_path)
         figures["fig03"] = _plot_fig03_eagle_vs_heron_sim_to_real(s23["table03"], figures_dir, out_path)
+    else:
+        reloaded = _reload_existing_offline_artifacts(
+            out_path=out_path,
+            tables_dir=tables_dir,
+            figures_dir=figures_dir,
+            dry_run=dry_run,
+        )
+        timings.update(reloaded["timings"])
+        transpilation_highlights = reloaded["transpilation_highlights"]
+        shot_highlights = reloaded["shot_highlights"]
+        fakebackend_highlights = reloaded["fakebackend_highlights"]
+        preflight_summary = reloaded["preflight_summary"]
+        preserved_summary_figures = dict(reloaded["figures"])
+        if reloaded["qpu_highlights"] is not None:
+            qpu_highlights = reloaded["qpu_highlights"]
+        if stage in ("analyze", "qpu-submit"):
+            tables.update(reloaded["tables"])
+            figures.update(reloaded["figures"])
 
     # --- Subgroup 4: Preflight / Submit / Analyze ---
     qpu_splits = prepare_qpu_splits(
@@ -5323,7 +5536,7 @@ def run_hardware_validation_experiment(
                 "within_budget": preflight_plan["within_budget"],
             }
             if preflight_plan is not None
-            else None
+            else preflight_summary
         ),
         "artifacts": {
             "tables": {
@@ -5336,7 +5549,7 @@ def run_hardware_validation_experiment(
                 )
                 if (tables_dir / f"{fname}.csv").is_file()
             },
-            "figures": figures,
+            "figures": {**preserved_summary_figures, **figures},
         },
     }
 
