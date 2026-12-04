@@ -1,27 +1,27 @@
 \begin{table}[htbp]
 \centering
-\caption{Validación física en el procesador superconductor real \texttt{ibm\_fez} (IBM Heron~r2, 156 qubits, parche físico $[20,21,22,23,24,25,37,45]$, \texttt{SamplerV2} + desacoplamiento dinámico \texttt{XY4}, 7 \textit{jobs}, 1{,}848 circuitos, 320.0~s facturados). Panel~(a): clasificación PQK ($N_{\mathrm{train}}=60$, $N_{\mathrm{test}}=60$, $S=512$) y fidelidad de vectores de Bloch frente al estado ideal y al gemelo digital. Panel~(b): auditoría física de matriz de Gram FQK ($16\times 16$, $S=1{,}024$).}
+\caption{Validación física en el procesador superconductor real \texttt{ibm\_fez} (IBM Heron~r2, 156 qubits, parche $[20,21,22,23,24,25,37,45]$, \texttt{SamplerV2} + desacoplamiento dinámico \texttt{XY4}, 7 trabajos, $1\,848$ circuitos, $320.0\,\mathrm{s}$ facturados). (a) Clasificación PQK ($N=60/60$, $S=512$) y fidelidad de vectores de Bloch frente al estado ideal y al gemelo digital. (b) Auditoría física de matriz de Gram FQK ($16\times 16$, $S=1\,024$).}
 \label{tab:exp06_ibm_qpu}
 \resizebox{\textwidth}{!}{%
-\begin{tabular}{lc|ccc|ccc|c}
+\begin{tabular}{lc@{\hspace{0.8em}}ccc@{\hspace{0.8em}}ccc@{\hspace{0.8em}}c}
 \toprule
-\multicolumn{9}{l}{\textbf{(a) PQK en \texttt{ibm\_fez} real ($N=60/60$, 3 bases $X,Y,Z$, $S=512$ \textit{shots}, 360 circuitos/modelo)}} \\
+\multicolumn{9}{l}{\textbf{(a) PQK en \texttt{ibm\_fez} real ($N=60/60$, bases $X,Y,Z$, $S=512$ disparos, 360 circuitos/modelo)}} \\
 \midrule
-Modelo & $n_{\mathrm{CZ}}$ real & MAE$_{\mathrm{Bloch}}$ (gemelo) & RMSE$_{\mathrm{Bloch}}$ & $r_{\mathrm{Bloch}}$ & QPU$\to$QPU (Acc) & Id$_{60}\to$QPU & Id$_{1\mathrm{k}}\to$QPU (Acc) & $t_{\mathrm{QPU}}$ [s] \\
+\textbf{Modelo} & $\mathbf{n_{\mathrm{CZ}}}$ & $\mathbf{MAE_{\mathrm{Bloch}}}$ (\textbf{gem.}) & $\mathbf{RMSE_{\mathrm{Bloch}}}$ & $\mathbf{r_{\mathrm{Bloch}}}$ & \textbf{QPU$\to$QPU (Acc.)} & \textbf{Id$_{60}\to$QPU} & \textbf{Id$_{1\mathrm{k}}\to$QPU (Acc.)} & $\mathbf{t_{\mathrm{QPU}}}$ \textbf{(s)} \\
 \midrule
-\textbf{GA-PQK Pareto-3D Knee} & \textbf{0} & \textbf{0.0325} (0.0305) & \textbf{0.0424} & \textbf{0.9972} & 0.7879 (78.3\%) & 0.8058 & 0.8070 (76.7\%) & 51.0 \\
-GA-PQK Pareto-2D Knee & 37 & 0.0865 (0.0348) & 0.1157 & 0.9883 & \textbf{0.8474 (81.7\%)} & \textbf{0.8563} & \textbf{0.8395 (81.7\%)} & 51.0 \\
-GA-PQK Single-Obj Best & 30 & 0.0661 (0.0352) & 0.0829 & 0.9857 & 0.7710 (75.0\%) & 0.7879 & 0.8339 (81.7\%) & 51.0 \\
-Fixed-PQK ZZ-Lin ($r{=}1$) & 14 & 0.0502 (0.0368) & 0.0632 & 0.9842 & 0.5567 (55.0\%) & 0.5174 & 0.6083 (50.0\%) & 51.0 \\
-\textit{Classical RBF (60/60)} & --- & --- & --- & --- & \multicolumn{3}{c|}{ROC-AUC $= 0.8440$ \quad|\quad Acc $= 65.0\%$ \quad|\quad Brier $= 0.1890$} & 0.0 \\
+\textbf{GA-PQK Pareto-3D Knee} & $\mathbf{0}$ & $\mathbf{0.0325}$ ($0.0305$) & $\mathbf{0.0424}$ & $\mathbf{0.9972}$ & $0.7879$ ($78.3\%$) & $0.8058$ & $0.8070$ ($76.7\%$) & $51.0$ \\
+GA-PQK Pareto-2D Knee & $37$ & $0.0865$ ($0.0348$) & $0.1157$ & $0.9883$ & $\mathbf{0.8474\,(81.7\%)}$ & $\mathbf{0.8563}$ & $\mathbf{0.8395\,(81.7\%)}$ & $51.0$ \\
+GA-PQK Single-Obj Best & $30$ & $0.0661$ ($0.0352$) & $0.0829$ & $0.9857$ & $0.7710$ ($75.0\%$) & $0.7879$ & $0.8339$ ($81.7\%$) & $51.0$ \\
+Fixed-PQK ZZ-Lin ($r=1$) & $14$ & $0.0502$ ($0.0368$) & $0.0632$ & $0.9842$ & $0.5567$ ($55.0\%$) & $0.5174$ & $0.6083$ ($50.0\%$) & $51.0$ \\
+\textit{SVM RBF clásico (60/60)} & --- & --- & --- & --- & \multicolumn{3}{c}{$\mathrm{ROC\text{-}AUC} = 0.8440$ \quad|\quad $\mathrm{Acc} = 65.0\%$ \quad|\quad $\mathrm{Brier} = 0.1890$} & $0.0$ \\
 \midrule
-\multicolumn{9}{l}{\textbf{(b) Auditoría física de matriz de Gram FQK en \texttt{ibm\_fez} real ($16\times 16$, $S=1{,}024$ \textit{shots}, 136 circuitos/modelo)}} \\
+\multicolumn{9}{l}{\textbf{(b) Auditoría física de matriz de Gram FQK en \texttt{ibm\_fez} real ($16\times 16$, $S=1\,024$ disparos, 136 circuitos/modelo)}} \\
 \midrule
-Modelo & $n_{\mathrm{CZ}}$ ($d_{\mathrm{nat}}$) & $\overline{K(x_i,x_i)}_{\mathrm{QPU}}$ (gemelo) & $\mathrm{Var}(K_{i\neq j})_{\mathrm{QPU}}$ & Ret. Var. & $\varepsilon_{\mathrm{Fro}}$ (gemelo) & $\rho_s$ vs. ideal & Razón $\mathrm{Var}$ vs. ZZ & $t_{\mathrm{QPU}}$ [s] \\
+\textbf{Modelo} & $\mathbf{n_{\mathrm{CZ}}\,(d_{\mathrm{nat}})}$ & $\overline{\mathbf{K(\mathbf{x}_i,\mathbf{x}_i)}}_{\mathrm{QPU}}$ (\textbf{gem.}) & $\mathbf{Var(K_{i\neq j})_{\mathrm{QPU}}}$ & \textbf{Ret. Var.} & $\boldsymbol{\varepsilon_{\mathrm{Fro}}}$ (\textbf{gem.}) & $\boldsymbol{\rho_s}$ \textbf{vs. ideal} & \textbf{Razón Var. vs. ZZ} & $\mathbf{t_{\mathrm{QPU}}}$ \textbf{(s)} \\
 \midrule
-\textbf{GA-FQK Pareto-3D Knee} & \textbf{0 (15)} & \textbf{0.8685} (0.9244) & 0.0240 & \textbf{77.4\%} & \textbf{0.1242} (0.0673) & \textbf{0.9945} & \textbf{$213.8\times$} & 38.0 \\
-GA-FQK Single-Obj Best & 32 (54) & 0.6988 (0.9113) & \textbf{0.0258} & 50.0\% & 0.2936 (0.0844) & 0.9931 & $230.0\times$ & 39.0 \\
-Fixed-FQK ZZ-Lin ($r{=}1$) & 28 (145) & 0.6364 (0.8485) & $1.12\times 10^{-4}$ & 69.9\% & 0.3642 (0.1517) & 0.7919 & $1.0\times$ & 39.0 \\
+\textbf{GA-FQK Pareto-3D Knee} & $\mathbf{0\,(15)}$ & $\mathbf{0.8685}$ ($0.9244$) & $0.0240$ & $\mathbf{77.4\%}$ & $\mathbf{0.1242}$ ($0.0673$) & $\mathbf{0.9945}$ & $\mathbf{213.8\times}$ & $38.0$ \\
+GA-FQK Single-Obj Best & $32\,(54)$ & $0.6988$ ($0.9113$) & $\mathbf{0.0258}$ & $50.0\%$ & $0.2936$ ($0.0844$) & $0.9931$ & $230.0\times$ & $39.0$ \\
+Fixed-FQK ZZ-Lin ($r=1$) & $28\,(145)$ & $0.6364$ ($0.8485$) & $1.12\times 10^{-4}$ & $69.9\%$ & $0.3642$ ($0.1517$) & $0.7919$ & $1.0\times$ & $39.0$ \\
 \bottomrule
 \end{tabular}%
 }

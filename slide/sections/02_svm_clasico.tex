@@ -1,0 +1,71 @@
+\section{Machine Learning clásico: SVM sobre SUSY}
+
+\begin{frame}{¿Qué es una SVM y hasta dónde llega en SUSY?}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.38\textwidth}
+      \textbf{Intuición de la SVM}
+      \footnotesize
+      \begin{itemize}
+        \item Busca el hiperplano de \alert{margen máximo}; un \textbf{kernel} $K(\mathbf{x}_i,\mathbf{x}_j)$ proyecta datos mezclados a un espacio separable:
+      \end{itemize}
+      \vspace{-0.45em}
+      {\small $$f(\mathbf{x}) = \sum_{i=1}^{N}\alpha_i y_i K(\mathbf{x}_i,\mathbf{x}) + b$$}
+      \vspace{-0.4em}
+      \centering
+      \IfFileExists{figures/svm_esquema.pdf}{%
+        \includegraphics[width=\linewidth,height=0.48\textheight,keepaspectratio]{svm_esquema.pdf}%
+      }{%
+        \imgplaceholder{2.55}{Espacio para imagen:\\Frontera y margen de una SVM}{slide/figures/svm\_esquema.pdf}%
+      }
+      \figcaption{\textbf{Figura 3:} Hiperplano de margen máximo y separación no lineal inducida por un kernel SVM.}
+    \end{column}
+    \begin{column}{0.59\textwidth}
+      \tabcaption{\textbf{Tabla 1:} Desempeño de SVM clásicos en \texttt{holdout\_10k} ($N_{\mathrm{train}}=50\,000$).}
+      \centering
+      \fitwidth{%
+        \scriptsize
+        \setlength{\tabcolsep}{4pt}
+        \begin{tabular}{llcccc}
+          \toprule
+          \textbf{Vars.} & \textbf{Núcleo} & \textbf{Acc.\ (\%)} & \textbf{ROC-AUC} & \textbf{Brier} & $\mathbf{t_{\mathrm{fit}}}$ (s) \\
+          \midrule
+          8 crudas & \textbf{RBF} & $\mathbf{78.47}$ & $\mathbf{0.8600}$ & $\mathbf{0.1480}$ & $31.52$ \\
+          8 crudas & Polinomial ($d=4$) & $77.98$ & $0.8586$ & $0.1496$ & $39.90$ \\
+          8 crudas & Sigmoidal & $77.51$ & $0.8498$ & $0.1546$ & $41.08$ \\
+          8 crudas & Lineal & $76.36$ & $0.8269$ & $0.1648$ & $0.04$ \\
+          \midrule
+          18 comp. & \textbf{RBF} & $\mathbf{79.48}$ & $\mathbf{0.8713}$ & $\mathbf{0.1413}$ & $28.38$ \\
+          18 comp. & Lineal & $78.49$ & $0.8555$ & $0.1499$ & $0.15$ \\
+          \bottomrule
+        \end{tabular}%
+      }
+      \vspace{0.3em}
+      \includegraphics[width=\linewidth,height=0.38\textheight,keepaspectratio]{svm_fronteras_susy.pdf}
+      \figcaption{\textbf{Figura 4:} Fronteras reales de nuestras simulaciones (8 crudas, corte en $(p_{T,1}, E_T^{\mathrm{miss}})$): SVM Lineal vs.\ SVM RBF ($f(\mathbf{x})=0$ sólido, márgenes $\pm 1$ discontinuos).}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Curvas de aprendizaje clásicas: sólido a gran escala, frágil con pocos datos}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{0.58\textwidth}
+      \centering
+      \includegraphics[width=\linewidth,height=0.66\textheight,keepaspectratio]{fig04_learning_curve_roc_auc.pdf}
+      \figcaption{\textbf{Figura 5:} Curva de aprendizaje ROC-AUC en \texttt{holdout\_10k} (8 observables crudas) para SVM RBF y Lineal entre $N=100$ y $N=50\,000$.}
+    \end{column}
+    \begin{column}{0.39\textwidth}
+      \textbf{Lectura clave (8 crudas)}
+      \footnotesize
+      \begin{itemize}
+        \item \textbf{Lineal:} se satura pronto ($\mathrm{AUC}\approx 0.827$) y permanece plano hasta $50\text{k}$.
+        \item \textbf{RBF:} progresa de forma sostenida hasta $0.8600$ en $N=50\,000$ ($0.8396$ en $N=2\,000$).
+      \end{itemize}
+      \vspace{0.25em}
+      \begin{alertblock}{Punto débil clásico}
+        \footnotesize
+        Con \alert{pocos datos ($N \le 400$)}, RBF exhibe mayor caída y varianza frente a su régimen asintótico.\\[0.2em]
+        \textbf{¿Puede un mapa cuántico inducir una geometría más estable?}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}

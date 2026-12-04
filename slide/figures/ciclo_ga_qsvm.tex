@@ -1,0 +1,62 @@
+% Diagrama de flujo GA-QSVM adaptado al español en TikZ (editable)
+\begin{tikzpicture}[
+  font=\sffamily,
+  >=Stealth,
+  % Colores locales de las compuertas y nodos
+  gateH/.style={rectangle, rounded corners=2pt, fill=teal!80!black, text=white, font=\sffamily\bfseries\small, minimum width=7.2mm, minimum height=7.2mm, inner sep=1pt},
+  gateCX/.style={rectangle, rounded corners=2pt, fill=magenta!70!pink, text=white, font=\sffamily\bfseries\small, minimum width=7.2mm, minimum height=7.2mm, inner sep=1pt},
+  gateRx/.style={rectangle, rounded corners=2pt, fill=orange!65!yellow, text=white, font=\sffamily\bfseries\small, minimum width=7.2mm, minimum height=7.2mm, inner sep=1pt},
+  gateRy/.style={rectangle, rounded corners=2pt, fill=blue!65!cyan, text=white, font=\sffamily\bfseries\small, minimum width=7.2mm, minimum height=7.2mm, inner sep=1pt},
+  gateRz/.style={rectangle, rounded corners=2pt, fill=green!65!teal, text=white, font=\sffamily\bfseries\small, minimum width=7.2mm, minimum height=7.2mm, inner sep=1pt},
+  % Nodos del flujo principal
+  startnode/.style={ellipse, draw=DeepPurple, fill=SoftLilac, line width=0.9pt, font=\sffamily\bfseries\small, minimum width=13mm, minimum height=8mm, inner sep=2pt},
+  stopnode/.style={ellipse, draw=DeepPurple, fill=AccentViolet!85, text=white, line width=0.9pt, font=\sffamily\bfseries\small, minimum width=12mm, minimum height=8mm, inner sep=2pt},
+  initbox/.style={rectangle, rounded corners=2pt, draw=DeepPurple, fill=DeepPurple!12, line width=0.9pt, font=\sffamily\bfseries\small, minimum width=22mm, minimum height=8.5mm, inner sep=3pt},
+  fitbox/.style={rectangle, rounded corners=2pt, draw=teal!60!black, fill=teal!18, line width=0.9pt, font=\sffamily\bfseries\small, minimum width=13mm, minimum height=8.5mm, inner sep=3pt},
+  opbox/.style={rectangle, rounded corners=2pt, draw=DeepPurple, fill=AccentViolet!14, line width=0.85pt, font=\sffamily\bfseries\small, minimum width=25mm, minimum height=6.4mm, inner sep=2pt},
+  decbox/.style={diamond, aspect=1.75, draw=orange!75!black, fill=orange!75!red!85, text=white, line width=0.9pt, font=\sffamily\bfseries\footnotesize, inner sep=1.5pt},
+  flow/.style={->, line width=1.05pt, draw=DarkCharcoal},
+  dashflow/.style={->, dashed, line width=1.05pt, draw=DeepPurple},
+  lbl/.style={font=\sffamily\itshape\footnotesize, text=DarkCharcoal}
+]
+
+  % --- Fila principal horizontal ---
+  \node[startnode] (start) at (0, 0) {Inicio};
+  \node[initbox]   (init)  at (2.55, 0) {Inicializar $G$};
+  \node[fitbox]    (fit)   at (5.45, 0) {$\mathcal{F}(G)$};
+  \node[decbox]    (dec)   at (7.95, 0) {¿$i = G_{\max}$?};
+  \node[stopnode]  (stop)  at (10.35, 0) {Fin};
+
+  % --- Conjunto de compuertas base (arriba de Inicializar G) ---
+  \node[gateH]  (gH)  at (2.10, 2.75) {$\mathrm{H}$};
+  \node[gateCX] (gCX) at (3.00, 2.75) {$\mathrm{CX}$};
+  \node[gateRx] (gRx) at (1.65, 1.85) {$R_x$};
+  \node[gateRy] (gRy) at (2.55, 1.85) {$R_y$};
+  \node[gateRz] (gRz) at (3.45, 1.85) {$R_z$};
+
+  \node[font=\sffamily\bfseries\small, text=DeepPurple] at (2.55, 3.45) {Compuertas base};
+  \node[font=\fontsize{34pt}{34pt}\selectfont, text=DeepPurple!80] at (1.02, 2.30) {$\{$};
+  \node[font=\fontsize{34pt}{34pt}\selectfont, text=DeepPurple!80] at (4.08, 2.30) {$\}$};
+
+  % --- Bloque de operadores genéticos (arriba de F(G)) ---
+  \node[opbox] (sel) at (5.45, 3.25) {Selección};
+  \node[opbox] (cro) at (5.45, 2.40) {Cruce};
+  \node[opbox] (mut) at (5.45, 1.55) {Mutación};
+
+  % --- Flechas principales ---
+  \draw[flow, draw=DeepPurple] (start) -- node[above, lbl, yshift=1pt] {$i = 0$} (init);
+  \draw[dashflow] (gRy.south) -- node[right, lbl, xshift=1pt] {Generar} (init.north);
+  \draw[flow] (init) -- node[above, lbl, yshift=1pt] {Evaluar} (fit);
+  \draw[flow] (fit) -- (dec);
+  \draw[flow] (dec) -- node[above, lbl, yshift=1pt] {Sí} (stop);
+
+  % --- Flechas de operadores genéticos ---
+  \draw[flow] (sel) -- (cro);
+  \draw[flow] (cro) -- (mut);
+  \draw[flow] (mut.south) -- node[right, lbl, xshift=1pt] {Actualizar $G$} (fit.north);
+
+  % --- Bucle de retorno (No -> i += 1 -> Selección) ---
+  \draw[flow] (dec.north) -- node[right, lbl, pos=0.12] {No} (7.95, 3.25)
+              -- node[above, lbl, yshift=1pt] {$i \mathrel{+}= 1$} (sel.east);
+
+\end{tikzpicture}

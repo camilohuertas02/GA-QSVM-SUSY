@@ -4,92 +4,56 @@
 \section{Línea Base Clásica: Máquinas de Soporte Vectorial sobre SUSY}
 \label{sec:resultados_clasicos}
 
-Siguiendo el protocolo sin fuga de datos descrito en la Sección~\ref{subsec:metodologia_clasica}, se evaluaron cuatro familias de Máquinas de Soporte Vectorial (SVM) sobre los conjuntos sellados del Experimento~1, cubriendo tanto el régimen comparable a simulación cuántica ($N \le 2\,000$) como el régimen clásico asintótico ($N = 50\,000$) evaluado en \texttt{holdout\_10k} ($10\,000$ eventos).
+Siguiendo el protocolo descrito en la Sección~\ref{subsec:metodologia_clasica}, se evaluaron cuatro familias de Máquinas de Soporte Vectorial sobre los conjuntos sellados de SUSY, abarcando tanto el régimen comparable a simulación cuántica ($N \le 2\,000$) como el régimen clásico asintótico ($N = 50\,000$) sobre \texttt{holdout\_10k}.
 
-\subsection{Ablación de preprocesamiento y mitigación de colas pesadas}
+\subsection{Preprocesamiento y Sintonización de Hiperparámetros}
 \label{subsec:exp02_scalers}
 
-La validación cruzada estratificada de cinco particiones ($N_{\mathrm{tune}} = 10\,000$, 8 variables cinemáticas crudas, SVM RBF con $C = 1$, $\gamma = \mathrm{scale}$) confirmó empíricamente el diagnóstico de compresión angular del Experimento~1 (Fig.~\ref{fig:exp02_scalers}). El preprocesador \texttt{P01-P99 Clip + MinMax}$([0, 2\pi])$ obtuvo el mejor desempeño unánime tanto en ROC-AUC ($0.8535 \pm 0.0059$) como en exactitud ($78.52\% \pm 0.66\%$), superando a \texttt{StandardScaler} ($0.8523 \pm 0.0073$, $78.47\%$). En contraste, el escalamiento \texttt{MinMax}$([0, 2\pi])$ ingenuo cayó a $0.8492$ ROC-AUC ($77.80\%$ de exactitud) y elevó la fracción de vectores de soporte de $52.97\%$ a $57.53\%$, evidenciando que la compresión de las colas de $p_T$ y $E_T^{\mathrm{miss}}$ deteriora la geometría del margen. Por su parte, \texttt{QuantileTransformer(uniform)} registró el menor ROC-AUC clásico ($0.8466$) al uniformizar distancias euclidianas relevantes en las colas energéticas.
+La ablación de seis transformadores por validación cruzada de cinco particiones ($N_{\mathrm{tune}} = 10\,000$, ocho variables crudas, SVM RBF con $C = 1$ y $\gamma = \mathrm{scale}$) confirmó el efecto de las colas pesadas identificado en la Sección~\ref{sec:caracterizacion}. El esquema \texttt{P01-P99 Clip + MinMax}$([0, 2\pi])$ obtuvo el mejor rendimiento conjunto tanto en ROC-AUC ($0.8535 \pm 0.0059$) como en exactitud ($78.52 \pm 0.66\%$, con $52.97\%$ de vectores de soporte), seguido de cerca por \texttt{StandardScaler} ($0.8523 \pm 0.0073$, $78.47\%$). En cambio, \texttt{MinMax}$([0, 2\pi])$ directo bajó a $0.8492$ de ROC-AUC ($77.80\%$ de exactitud) y elevó la fracción de vectores de soporte a $57.53\%$, mostrando que aplastar las colas de $p_T$ y $E_T^{\mathrm{miss}}$ deteriora la geometría del margen. Por detrás quedaron \texttt{QuantileTransformer(normal)} ($0.8489$), \texttt{RobustScaler} ($0.8482$) y \texttt{QuantileTransformer(uniform)} ($0.8466$), que penalizó las distancias euclidianas en las colas energéticas.
 
-\begin{figure}[t]
-    \centering
-    \includegraphics[width=0.92\linewidth]{figures/fig01_scaler_ablation.pdf}
-    \caption{Ablación de seis preprocesadores dentro de \textit{pipelines} cerrados (5-fold CV, $N_{\mathrm{tune}} = 10\,000$, 8 variables crudas, SVM RBF). El recorte porcentual \texttt{P01-P99} seguido de escalamiento a $[0, 2\pi]$ maximiza tanto ROC-AUC como exactitud.}
-    \label{fig:exp02_scalers}
-\end{figure}
+Fijado \texttt{P01-P99 Clip + MinMax}$([0, 2\pi])$, la búsqueda de hiperparámetros en 5-fold CV sobre ocho variables crudas arrojó un óptimo estrictamente interior para el núcleo RBF tras el refinamiento logarítmico local $5 \times 5$ en $C = 17.32$, $\gamma = 0.0220$ ($\mathrm{ROC\text{-}AUC}_{\mathrm{CV}} = 0.8568$), por delante de los núcleos Polinomial ($0.8557$, $d = 4$), Sigmoidal ($0.8443$) y Lineal ($0.8294$). Al escalar el entrenamiento a los $50\,000$ eventos de \texttt{dev\_50k}, la verificación sobre partición interna desplazó el óptimo de RBF en ocho dimensiones a $C = 34.64$, mientras que la sintonización 2D independiente sobre las 18 variables completas ubicó un óptimo interior en $C = 300.0$, $\gamma = 5.77 \times 10^{-4}$ ($\mathrm{ROC\text{-}AUC}_{\mathrm{val}} = 0.8747$).
 
-\subsection{Sintonización de kernels y verificación de óptimo interior}
-\label{subsec:exp02_kernels}
-
-Fijando el escalador ganador, se realizó una búsqueda exhaustiva de hiperparámetros en 5-fold CV ($N_{\mathrm{tune}} = 10\,000$, selección por ROC-AUC y ablación de \texttt{class\_weight}) para los núcleos RBF, Polinomial ($d \in \{2, 3, 4\}$), Sigmoidal y Lineal. Para RBF sobre 8 variables, el refinamiento logarítmico local $5 \times 5$ confirmó un óptimo estrictamente interior en $C = 17.32$, $\gamma = 0.0220$ ($\mathrm{ROC\text{-}AUC}_{\mathrm{CV}} = 0.8568$, Fig.~\ref{fig:exp02_rbf_heatmap}), seguido por Polinomial ($0.8557$, $d = 4$), Sigmoidal ($0.8443$) y Lineal ($0.8294$). El chequeo de escala sobre el conjunto de desarrollo completo ($N = 50\,000$) desplazó ligeramente el óptimo interior de RBF en 8 variables a $C = 34.64$, mientras que la sintonización 2D independiente sobre las 18 variables completas alcanzó un óptimo interior limpio en $C = 300.0$, $\gamma = 5.77 \times 10^{-4}$ ($\mathrm{ROC\text{-}AUC}_{\mathrm{val}} = 0.8747$).
-
-\begin{figure}[t]
-    \centering
-    \includegraphics[width=0.95\linewidth]{figures/fig02_rbf_heatmap.pdf}
-    \caption{Superficie de validación cruzada (ROC-AUC) del kernel RBF sobre las 8 variables crudas: rejilla gruesa (izquierda) y refinamiento logarítmico local (derecha) confirmando un óptimo estrictamente interior.}
-    \label{fig:exp02_rbf_heatmap}
-\end{figure}
-
-\subsection{Comparativa 8 variables crudas vs. 18 completas en \texttt{holdout\_10k}}
+\subsection{Comparativa entre Variables Crudas y Completas en \texttt{holdout\_10k}}
 \label{subsec:exp02_feature_comparison}
 
-Los modelos finales se reentrenaron secuencialmente sobre los $50\,000$ eventos de \texttt{dev\_50k} con calibración probabilística sigmoide interna de cinco particiones y se evaluaron en \texttt{holdout\_10k} con intervalos de confianza \textit{bootstrap} al $95\%$ ($B = 1\,000$) y pruebas pareadas exactas de McNemar (Tabla~\ref{tab:exp02_holdout} y Fig.~\ref{fig:exp02_roc_pr}).
+La Tabla~\ref{tab:exp02_holdout} resume el desempeño en \texttt{holdout\_10k} de los cuatro núcleos reentrenados secuencialmente sobre \texttt{dev\_50k} ($N = 50\,000$). En el régimen de ocho variables crudas, RBF encabeza todas las métricas ($\mathrm{ROC\text{-}AUC} = 0.8600$, IC $95\%$ $[0.8527, 0.8671]$; exactitud $78.47\%$, $[77.65, 79.28]\%$; $\mathrm{Brier} = 0.1480$, con especificidad de fondo del $89.2\%$ y sensibilidad de señal del $65.7\%$) y supera con significancia estadística fuerte a Polinomial ($+0.49\text{ pp}$, $p = 4.82 \times 10^{-4}$), Sigmoidal ($+0.96\text{ pp}$, $p = 2.08 \times 10^{-4}$) y Lineal ($+2.11\text{ pp}$, $p = 1.04 \times 10^{-11}$).
 
-\begin{table}[t]
+\begin{table}[htbp]
 \centering
-\caption{Desempeño de los mejores modelos SVM clásicos entrenados en \texttt{dev\_50k} ($N = 50\,000$) y evaluados sobre el conjunto sellado \texttt{holdout\_10k} ($10\,000$ eventos). Los tiempos corresponden a ejecución secuencial limpia.}
+\caption{Desempeño de los modelos SVM clásicos entrenados en \texttt{dev\_50k} ($N = 50\,000$) y evaluados sobre \texttt{holdout\_10k} ($10\,000$ eventos). Los tiempos de ajuste ($t_{\mathrm{fit}}$) corresponden a ejecución secuencial limpia.}
 \label{tab:exp02_holdout}
-\resizebox{\linewidth}{!}{%
-\begin{tabular}{llccccccr}
+\small
+\setlength{\tabcolsep}{4.8pt}
+\begin{tabular}{llrrrrrrr}
 \toprule
-Conjunto & Kernel & Acc (\%) & Bal. Acc (\%) & ROC-AUC & PR-AUC & Brier & SV (\%) & $t_{\mathrm{fit}}$ (s) \\
+\textbf{Conjunto} & \textbf{Núcleo} & \textbf{Acc. (\%)} & \textbf{Acc. Bal. (\%)} & \textbf{ROC-AUC} & \textbf{PR-AUC} & \textbf{Brier} & \textbf{SV (\%)} & $\mathbf{t_{\mathrm{fit}}}$ \textbf{(s)} \\
 \midrule
-8 crudas & \textbf{RBF} & \textbf{78.47} & \textbf{77.47} & \textbf{0.8600} & \textbf{0.8644} & \textbf{0.1480} & 48.47 & 31.52 \\
-8 crudas & Poly ($d=4$)$^\dagger$ & 77.98 & 76.88 & 0.8586 & 0.8616 & 0.1496 & 49.35 & 39.90 \\
-8 crudas & Sigmoid & 77.51 & 76.87 & 0.8498 & 0.8467 & 0.1546 & 54.58 & 41.08 \\
-8 crudas & Linear & 76.36 & 75.55 & 0.8269 & 0.8231 & 0.1648 & 89.14 & 0.04 \\
+8 crudas & \textbf{RBF} & $\mathbf{78.47}$ & $\mathbf{77.47}$ & $\mathbf{0.8600}$ & $\mathbf{0.8644}$ & $\mathbf{0.1480}$ & $48.47$ & $31.52$ \\
+8 crudas & Polinomial ($d=4$)$^\dagger$ & $77.98$ & $76.88$ & $0.8586$ & $0.8616$ & $0.1496$ & $49.35$ & $39.90$ \\
+8 crudas & Sigmoidal & $77.51$ & $76.87$ & $0.8498$ & $0.8467$ & $0.1546$ & $54.58$ & $41.08$ \\
+8 crudas & Lineal & $76.36$ & $75.55$ & $0.8269$ & $0.8231$ & $0.1648$ & $89.14$ & $0.04$ \\
 \midrule
-18 completas & \textbf{RBF} & \textbf{79.48} & \textbf{78.55} & \textbf{0.8713} & \textbf{0.8747} & \textbf{0.1413} & 47.52 & 28.38 \\
-18 completas & Sigmoid & 79.36 & 78.73 & 0.8700 & 0.8731 & 0.1421 & 49.70 & 41.37 \\
-18 completas & Linear & 78.49 & 77.67 & 0.8555 & 0.8576 & 0.1499 & 84.88 & 0.15 \\
-18 completas & Poly ($d=4$)$^\dagger$ & 77.61 & 76.90 & 0.8344 & 0.8443 & 0.1508 & 69.86 & 161.06 \\
+18 completas & \textbf{RBF} & $\mathbf{79.48}$ & $\mathbf{78.55}$ & $\mathbf{0.8713}$ & $\mathbf{0.8747}$ & $\mathbf{0.1413}$ & $47.52$ & $28.38$ \\
+18 completas & Sigmoidal & $79.36$ & $78.73$ & $0.8700$ & $0.8731$ & $0.1421$ & $49.70$ & $41.37$ \\
+18 completas & Lineal & $78.49$ & $77.67$ & $0.8555$ & $0.8576$ & $0.1499$ & $84.88$ & $0.15$ \\
+18 completas & Polinomial ($d=4$)$^\dagger$ & $77.61$ & $76.90$ & $0.8344$ & $0.8443$ & $0.1508$ & $69.86$ & $161.06$ \\
 \bottomrule
-\multicolumn{9}{l}{\footnotesize $^\dagger$Alcanzó el límite de salvaguarda SMO (\texttt{max\_iter} $= 5 \times 10^5$) por mal condicionamiento de grado 4.}
-\end{tabular}%
-}
+\multicolumn{9}{l}{\footnotesize $^\dagger$Alcanzó el límite SMO (\texttt{max\_iter} $= 5 \times 10^5$) por mal condicionamiento de grado 4.}
+\end{tabular}
 \end{table}
 
-En el régimen objetivo de \textbf{8 variables crudas}, RBF lidera en todas las métricas ($\mathrm{ROC\text{-}AUC} = 0.8600$ [IC $95\%$: $0.8527, 0.8671$], $\mathrm{Acc} = 78.47\%$ [$77.65\%, 79.28\%$], $\mathrm{Brier} = 0.1480$) y supera con significancia estadística fuerte a Poly ($+0.49\text{ pp}$, $p = 4.82 \times 10^{-4}$), Sigmoid ($+0.96\text{ pp}$, $p = 2.08 \times 10^{-4}$) y Linear ($+2.11\text{ pp}$, $p = 1.04 \times 10^{-11}$). De forma notable, \textbf{RBF entrenado únicamente con las 8 variables crudas ($\mathrm{ROC\text{-}AUC} = 0.8600$) supera al SVM Lineal con las 18 variables completas ($\mathrm{ROC\text{-}AUC} = 0.8555$)} y reduce la brecha $8 \to 18$ a apenas $+1.01\text{ pp}$ ($p = 2.91 \times 10^{-5}$) frente a $+2.13\text{ pp}$ en el modelo lineal. Esto confirma que un núcleo no lineal bien condicionado recupera más de la mitad de la señal contenida en las 10 variables físicas derivadas directamente desde la cinemática cruda. En 18 variables, la sintonización dedicada devolvió a RBF el primer lugar absoluto ($\mathrm{ROC\text{-}AUC} = 0.8713$, $\mathrm{Brier} = 0.1413$), superando significativamente a Linear ($p = 3.04 \times 10^{-5}$) y a Poly ($p = 6.53 \times 10^{-9}$, afectado por mal condicionamiento numérico al transferir $\gamma = 0.1$ fijo de 8D a 18D con $d = 4$). La Fig.~\ref{fig:exp02_diagnostics} resume la matriz de confusión y la separación probabilística del mejor RBF en 8 variables.
+Un resultado relevante para el objetivo físico del estudio es que RBF entrenado únicamente con las ocho observables crudas ($\mathrm{ROC\text{-}AUC} = 0.8600$) supera al SVM Lineal con las 18 variables completas ($0.8555$) y recorta la diferencia entre 8 y 18 dimensiones a $+1.01\text{ pp}$ ($p = 2.91 \times 10^{-5}$), frente a $+2.13\text{ pp}$ en el modelo lineal. Un núcleo no lineal bien condicionado recupera, por tanto, más de la mitad de la señal contenida en las diez características derivadas directamente desde la cinemática cruda. En 18 dimensiones, la sintonización dedicada mantiene a RBF a la cabeza ($\mathrm{ROC\text{-}AUC} = 0.8713$, $\mathrm{Brier} = 0.1413$), por encima de Lineal ($p = 3.04 \times 10^{-5}$) y de Polinomial ($p = 6.53 \times 10^{-9}$, degradado por mal condicionamiento al transferir $\gamma = 0.1$ fijo con $d = 4$).
 
-\begin{figure}[t]
-    \centering
-    \includegraphics[width=0.95\linewidth]{figures/fig03_roc_pr_kernels.pdf}
-    \caption{Curvas ROC y Precision-Recall en \texttt{holdout\_10k} comparando los cuatro kernels clásicos entrenados en \texttt{dev\_50k} sobre 8 variables crudas frente a 18 variables completas.}
-    \label{fig:exp02_roc_pr}
-\end{figure}
-
-\begin{figure}[t]
-    \centering
-    \includegraphics[width=0.95\linewidth]{figures/fig05_best_rbf_diagnostics.pdf}
-    \caption{Diagnóstico en \texttt{holdout\_10k} del mejor modelo clásico sobre 8 variables crudas (SVM RBF, $C = 34.64$, $\gamma = 0.0220$): matriz de confusión normalizada y distribución de probabilidades calibradas por clase.}
-    \label{fig:exp02_diagnostics}
-\end{figure}
-
-\subsection{Curvas de aprendizaje: régimen cuántico comparable vs. asintótico}
+\subsection{Curvas de Aprendizaje: Régimen Cuántico Comparable y Asintótico}
 \label{subsec:exp02_learning_curves}
 
-Para conectar directamente esta línea base con los experimentos cuánticos (Sección~\ref{sec:resultados_cuanticos}), se trazaron curvas de aprendizaje sobre las 8 variables crudas desde $N_{\mathrm{train}} = 100$ hasta $N_{\mathrm{train}} = 50\,000$, contrastando los hiperparámetros efectivos de RBF y Linear así como el efecto de entrenar sobre el \textit{pool} balanceado 50/50 (\texttt{quantum\_pool\_5k}) frente al muestreo natural estratificado (\texttt{dev\_50k}), evaluando siempre sobre el mismo \texttt{holdout\_10k} (Fig.~\ref{fig:exp02_learning_curves}).
+La Figura~\ref{fig:exp02_learning_curves} traza las curvas de aprendizaje sobre las ocho variables crudas entre $N_{\mathrm{train}} = 100$ y $N_{\mathrm{train}} = 50\,000$, enlazando esta línea base con los experimentos cuánticos de las Secciones~\ref{sec:qsvm_fijo} y~\ref{sec:ga_qsvm}. El SVM Lineal se satura pronto alrededor de $N \approx 800\text{--}2\,000$ ($\mathrm{ROC\text{-}AUC} \approx 0.825\text{--}0.828$, exactitud $\approx 76.2\%$) y permanece plano hasta $N = 50\,000$ ($0.8269$). En contraste, RBF muestra mayor varianza con muy pocas muestras ($N \le 400$), iguala al modelo lineal en $N = 1\,000$ ($\mathrm{ROC\text{-}AUC} = 0.8268$ en el reservorio balanceado) y progresa de manera sostenida desde $N = 2\,000$ ($\mathrm{ROC\text{-}AUC} = 0.8396 \pm 0.0023$, exactitud $77.07 \pm 0.14\%$, $t_{\mathrm{fit}} = 0.07\text{ s}$) hasta el techo asintótico de $0.8600$ ($78.47\%$, $t_{\mathrm{fit}} = 31.52\text{ s}$) en $N = 50\,000$, bajando su proporción de vectores de soporte del $59.6\%$ al $48.5\%$.
 
-\begin{figure}[t]
+\begin{figure}[htbp]
     \centering
-    \includegraphics[width=0.96\linewidth]{figures/fig04_learning_curves.pdf}
-    \caption{Curvas de aprendizaje de SVM RBF y Linear sobre 8 variables crudas evaluadas en \texttt{holdout\_10k}, diferenciando el régimen cuántico comparable ($N \le 2\,000$, 5 semillas, \textit{pool} balanceado vs. estratificado) y el régimen clásico asintótico ($N \in [5\,000, 50\,000]$).}
+    \includegraphics[width=0.92\linewidth]{figures/fig04_learning_curves.pdf}
+    \caption{Curvas de aprendizaje de SVM RBF y Lineal sobre las ocho observables crudas evaluadas en \texttt{holdout\_10k}, diferenciando el régimen cuántico comparable ($N \le 2\,000$, cinco semillas, reservorio balanceado frente a estratificado) y el régimen asintótico ($N \in [5\,000, 50\,000]$).}
     \label{fig:exp02_learning_curves}
 \end{figure}
 
-Tres conclusiones estructuran la transición hacia QSVM y GA-QSVM:
-\begin{enumerate}
-    \item \textbf{Transición lineal a no lineal:} el SVM Lineal se satura rápidamente en $N \approx 800\text{--}2\,000$ ($\mathrm{ROC\text{-}AUC} \approx 0.825\text{--}0.828$, $\mathrm{Acc} \approx 76.2\%$) y permanece plano hasta $N = 50\,000$ ($0.8269$). En contraste, RBF sufre mayor varianza en muestras muy pequeñas ($N \le 400$), iguala a Linear en $N = 1\,000$ ($\mathrm{ROC\text{-}AUC} = 0.8268$ balanceado) y despega sostenidamente desde $N = 2\,000$ ($\mathrm{ROC\text{-}AUC} = 0.8396 \pm 0.0023$, $\mathrm{Acc} = 77.07\% \pm 0.14\%$) hasta $0.8600$ ($78.47\%$) en $N = 50\,000$, reduciendo su fracción de vectores de soporte de $59.6\%$ a $48.5\%$.
-    \item \textbf{Validación del \textit{pool} balanceado 50/50:} en el régimen cuántico comparable ($N = 1\,000$ y $N = 2\,000$), entrenar RBF con clases balanceadas mejora sistemáticamente la generalización sobre el \texttt{holdout\_10k} estratificado respecto al entrenamiento estratificado: en $N = 2\,000$ incrementa ROC-AUC ($0.8396$ vs. $0.8358$), exactitud ($77.07\%$ vs. $76.77\%$) y puntaje F1 ($0.7377$ vs. $0.7187$), validando el uso de \texttt{quantum\_pool\_5k} para los modelos cuánticos.
-    \item \textbf{Techo clásico de referencia:} en $N = 2\,000$ sobre 8 variables crudas, el umbral clásico a igual presupuesto de datos se fija en $\mathrm{ROC\text{-}AUC} = 0.8396$ ($\mathrm{Acc} = 77.07\%$, $t_{\mathrm{fit}} = 0.07\text{ s}$), mientras que el techo asintótico clásico en $N = 50\,000$ alcanza $\mathrm{ROC\text{-}AUC} = 0.8600$ ($78.47\%$, $t_{\mathrm{fit}} = 31.52\text{ s}$).
-\end{enumerate}
+Además, en el régimen cuántico comparable ($N = 1\,000$ y $N = 2\,000$), entrenar sobre el reservorio balanceado 50/50 (\texttt{quantum\_pool\_5k}) mejora consistentemente la generalización sobre \texttt{holdout\_10k} frente al muestreo estratificado natural: en $N = 2\,000$, RBF pasa de $0.8358$ a $0.8396$ en ROC-AUC, de $76.77\%$ a $77.07\%$ en exactitud y de $0.7187$ a $0.7377$ en puntaje F1. Este resultado respalda el uso de \texttt{quantum\_pool\_5k} para los modelos QSVM y GA-QSVM de la sección siguiente.

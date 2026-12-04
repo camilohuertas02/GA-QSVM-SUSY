@@ -1,11 +1,12 @@
 \begin{table}[htbp]
 \centering
-\caption{Evaluación de las configuraciones QSVM de circuito fijo ($n = 8$ qubits, escalador \texttt{quantile\_uniform\_0\_pi}, $N_{\mathrm{train}} = 1\,000$ de \texttt{quantum\_5k}, media $\pm$ D.E. sobre 5 semillas en \texttt{holdout\_10k}) frente al control clásico SVM RBF en las mismas particiones. Se incluyen profundidad transpilada ($d_{\mathrm{tr}}$, base $\{R_x, R_y, R_z, \mathrm{CX}\}$), número de compuertas $\mathrm{CX}$, ROC-AUC, exactitud (\textit{Accuracy}), puntaje de Brier y fracción de vectores de soporte (SV\%).}
+\caption{Evaluación de las configuraciones QSVM de circuito fijo ($n = 8$ qubits, escalador \texttt{quantile\_uniform\_0\_pi}, $N_{\mathrm{train}} = 1\,000$ de \texttt{quantum\_pool\_5k}, media $\pm$ D.E. sobre 5 semillas en \texttt{holdout\_10k}) frente al control clásico SVM RBF en las mismas particiones. Se incluyen profundidad transpilada ($d_{\mathrm{tr}}$, base $\{R_x, R_y, R_z, \mathrm{CX}\}$), número de compuertas $\mathrm{CX}$, ROC-AUC, exactitud (\textit{Accuracy}), puntaje de Brier y fracción de vectores de soporte (SV\%).}
 \label{tab:exp03_ansatz_benchmark}
 \resizebox{\textwidth}{!}{%
-\begin{tabular}{lcrr|cccc|cccc}
+\begin{tabular}{lcrr@{\hspace{1.0em}}cccc@{\hspace{1.0em}}cccc}
 \toprule
-& & & & \multicolumn{4}{c|}{\textbf{FQK (Fidelity Quantum Kernel)}} & \multicolumn{4}{c}{\textbf{PQK (Projected Quantum Kernel)}} \\
+& & & & \multicolumn{4}{c}{\textbf{FQK (Fidelity Quantum Kernel)}} & \multicolumn{4}{c}{\textbf{PQK (Projected Quantum Kernel)}} \\
+\cmidrule(lr){5-8}\cmidrule(lr){9-12}
 \textbf{Ansatz} & \textbf{Reps} & $\mathbf{d_{\mathrm{tr}}}$ & $\mathbf{n_{\mathrm{CX}}}$ & \textbf{ROC-AUC} & \textbf{Acc. (\%)} & \textbf{Brier} & \textbf{SV\%} & \textbf{ROC-AUC} & \textbf{Acc. (\%)} & \textbf{Brier} & \textbf{SV\%} \\
 \midrule
 \texttt{ZFeatureMap} & 1 & 3 & 0 & $0.7946 \pm 0.0032$ & $71.40 \pm 1.51$ & $0.1854$ & $100.0$ & $\mathbf{0.8081 \pm 0.0062}$ & $\mathbf{74.22 \pm 0.56}$ & $\mathbf{0.1780}$ & $70.4$ \\
@@ -28,7 +29,7 @@
 (\texttt{full})       & 2 & 69 & 112 & $0.6136 \pm 0.0040$ & $58.22 \pm 2.13$ & $0.2390$ & $100.0$ & $0.6366 \pm 0.0079$ & $60.37 \pm 1.12$ & $0.2279$ & $96.4$ \\
                       & 3 & 96 & 168 & $0.5639 \pm 0.0062$ & $55.80 \pm 1.11$ & $0.2465$ & $100.0$ & $0.6030 \pm 0.0045$ & $58.38 \pm 0.17$ & $0.2366$ & $99.9$ \\
 \midrule
-\multicolumn{4}{l|}{\textbf{Control Clásico: SVM RBF} (\texttt{RobustScaler})} & \multicolumn{8}{c}{$\mathbf{0.8423 \pm 0.0034}$ \quad|\quad $\mathbf{76.92 \pm 0.25\%}$ \quad|\quad Brier $= \mathbf{0.1594}$ \quad|\quad SV\% $= \mathbf{53.9\%}$} \\
+\multicolumn{4}{l}{\textbf{Control Clásico: SVM RBF} (\texttt{RobustScaler})} & \multicolumn{8}{c}{$\mathbf{0.8423 \pm 0.0034}$ \quad|\quad $\mathbf{76.92 \pm 0.25\%}$ \quad|\quad Brier $= \mathbf{0.1594}$ \quad|\quad SV\% $= \mathbf{53.9\%}$} \\
 \bottomrule
 \multicolumn{12}{l}{\footnotesize $^\dagger$En Qiskit, \texttt{EfficientSU2(linear)} instancia capas $R_y\text{--}R_z$ con entrelazadores $\mathrm{CX}$ lineales, resultando circuital y numéricamente idéntico a \texttt{TwoLocal(ry,rz; cx; linear)}.}
 \end{tabular}%

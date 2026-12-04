@@ -3,9 +3,9 @@
 \caption{Desempeño en \texttt{holdout\_10k} ($N_{\mathrm{train}} = 1\,000$, 5 semillas) bajo el perfil compuesto realista NISQ ($\lambda \in \{0.0, 1.0, 3.0\}$; punto nominal $\lambda=1.0$: $p_{2q}=0.01$, $p_{1q}=0.001$, $T_1=100\,\mu\mathrm{s}$, $T_2=80\,\mu\mathrm{s}$, $\delta_{\mathrm{rel}}=0.05$) y puente de ruido de lectura ($\epsilon = 0.40$, colapso a azar $0.5000$ en $\epsilon=0.50$). Se reportan ROC-AUC, exactitud (\textit{Accuracy}), índices de retención $R_{\mathrm{AUC}}$ y área normalizada $\mathrm{AURC}_{\mathrm{AUC}}$, además de la pureza media en $\lambda=3.0$.}
 \label{tab:exp05_combined_nisq}
 \resizebox{\textwidth}{!}{%
-\begin{tabular}{lrr|ccc|ccc|ccc|c|c}
+\begin{tabular}{lrr@{\hspace{0.8em}}ccc@{\hspace{0.8em}}ccc@{\hspace{0.8em}}ccc@{\hspace{0.8em}}cc}
 \toprule
-& & & \multicolumn{3}{c|}{\textbf{ROC-AUC ($\lambda$)}} & \multicolumn{3}{c|}{\textbf{Exactitud \% ($\lambda$)}} & \multicolumn{3}{c|}{\textbf{Resiliencia Comp.}} & \textbf{Pur.} & \textbf{Lectura} \\
+& & & \multicolumn{3}{c}{\textbf{ROC-AUC ($\lambda$)}} & \multicolumn{3}{c}{\textbf{Acc. \% ($\lambda$)}} & \multicolumn{3}{c}{\textbf{Resiliencia Comp.}} & \textbf{Pur.} & \textbf{Lectura} \\
 \cmidrule(lr){4-6} \cmidrule(lr){7-9} \cmidrule(lr){10-12}
 \textbf{Arquitectura} & $\mathbf{d_{\mathrm{tr}}}$ & $\mathbf{n_{\mathrm{CX}}}$ & $\mathbf{0.0}$ & $\mathbf{1.0}$ & $\mathbf{3.0}$ & $\mathbf{0.0}$ & $\mathbf{1.0}$ & $\mathbf{3.0}$ & $\mathbf{R_{\mathrm{AUC}}(1)}$ & $\mathbf{R_{\mathrm{AUC}}(3)}$ & \textbf{AURC} & $\mathbf{\lambda=3}$ & $\mathbf{\epsilon=0.40}$ \\
 \midrule

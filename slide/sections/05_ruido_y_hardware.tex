@@ -1,0 +1,59 @@
+\section{Del Simulador al Silicio: Ruido NISQ y Hardware Real}
+
+\begin{frame}{Ruido físico NISQ: parsimonia y ahorro de $72\times$ a $164\times$}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.485\textwidth}
+      \centering
+      \includegraphics[width=\linewidth,height=0.45\textheight,keepaspectratio]{slide_fig12_purity_vs_depth.pdf}
+      \figcaption{\textbf{Figura 13:} Pérdida de pureza bajo ruido severo ($\lambda=3.0$) vs.\ $d_{\mathrm{tr}}$.}
+      \vspace{0.18em}
+      \begin{block}{Resiliencia bajo 3 ruidos físicos}
+        \scriptsize
+        \begin{itemize}
+          \item Simulamos \textbf{despolarización}, \textbf{relajación $T_1/T_2$} y \textbf{deriva coherente} (más allá del ruido de lectura).
+          \item \textbf{Pareto-3D} retiene \alert{$>90\%$ de pureza} donde \texttt{ZZ-Lin} ($r=3$) cae por debajo de $1.5\%$.
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.485\textwidth}
+      \centering
+      \includegraphics[width=\linewidth,height=0.45\textheight,keepaspectratio]{slide_fig13_noise_aware_efficiency.pdf}
+      \figcaption{\textbf{Figura 14:} ROC-AUC ($\lambda=3.0$) vs.\ tiempo de búsqueda ($t_{\mathrm{evol}}$).}
+      \vspace{0.18em}
+      \begin{alertblock}{¿Hace falta evolucionar con ruido?}
+        \scriptsize
+        \begin{itemize}
+          \item \textbf{No:} en monoobjetivo el ruido no poda circuitos ($d_{\mathrm{tr}}=11\text{--}12$).
+          \item \textbf{Pareto ideal} logra la misma resiliencia con \alert{$72\times$ a $164\times$ menos cómputo} ($69\text{ s}$ vs.\ $5\,000\text{--}11\,938\text{ s}$).
+        \end{itemize}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Validación en QPU real: $1\,848$ circuitos en \texttt{ibm\_fez}}
+  \centering
+  \includegraphics[width=\textwidth,height=0.46\textheight,keepaspectratio]{slide_fig15_ibm_fez_validation.pdf}
+  \figcaption{\textbf{Figura 15:} Ideal vs.\ gemelo digital vs.\ \texttt{ibm\_fez} ($156$ qubits, $5.33\text{ min}$, \texttt{XY4}): (a) clasificación PQK ($N=60/60$) y (b) fidelidad física FQK ($16\times 16$).}
+  \vspace{0.18em}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.485\textwidth}
+      \begin{block}{PQK real y compilación \textit{heavy-hex}}
+        \scriptsize
+        \begin{itemize}
+          \item \textbf{Pareto-3D} compila con \alert{$0$ \texttt{CZ} y $0$ \texttt{SWAP}s} ($\sim 1.6\,\mu\text{s}$), logrando $r=0.9972$ en Bloch y $78.3\%$ Acc.
+          \item \textbf{Pareto-2D} paga $37$ \texttt{CZ} por \texttt{SWAP}s, pero logra \alert{$0.8474$ AUC ($81.7\%$ Acc.)}, superando a RBF ($65\%$) y \texttt{ZZ-Lin} ($55\%$).
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.485\textwidth}
+      \begin{alertblock}{Fidelidad FQK y disparos finitos}
+        \scriptsize
+        \begin{itemize}
+          \item \textbf{Pareto-3D} ($0$ \texttt{CZ}) retiene \alert{$86.9\%$ de fidelidad} en silicio y $99.8\%$ de AUC desde solo $S=64$ disparos en Heron.
+          \item \texttt{ZZ-Lin} cae a $63.6\%$ ($214\times$ menos varianza) y colapsa al azar ($0.50$) con disparos finitos; \textit{Ideal-Train $\to$ QPU-Test} evita reentrenar en QPU.
+        \end{itemize}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}

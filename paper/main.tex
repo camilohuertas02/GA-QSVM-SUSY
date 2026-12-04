@@ -1,4 +1,4 @@
-\documentclass[11pt,a4paper]{article}
+\documentclass[10pt,a4paper]{article}
 
 % Paquetes de idioma y codificación
 \usepackage[utf8]{inputenc}
@@ -10,7 +10,7 @@
 \usepackage{microtype}
 
 % Geometría de la página
-\usepackage[margin=2.5cm]{geometry}
+\usepackage[margin=2.0cm]{geometry}
 
 % Paquetes para matemáticas, gráficos y formato
 \usepackage{amsmath}
@@ -23,6 +23,7 @@
 \usepackage{hyperref}
 \usepackage{booktabs}
 \usepackage{cite}
+\usepackage[font=small,labelfont=bf,skip=6pt]{caption}
 
 \graphicspath{{figures/}}
 
@@ -57,16 +58,26 @@
 \input{sections/02_caracterizacion_datos}
 \input{sections/03_marco_metodologico}
 \input{sections/04_resultados_clasicos}
-\input{sections/05_resultados_cuanticos}
-\input{sections/06_resiliencia_nisq}
-\input{sections/07_validacion_hardware}
-\input{sections/08_conclusiones}
+\input{sections/05_qsvm_fijo}
+\input{sections/06_ga_qsvm_pareto}
+\input{sections/07_resiliencia_nisq}
+\input{sections/08_validacion_hardware}
+\input{sections/09_conclusiones}
 
 % ==========================================
 % REFERENCIAS
 % ==========================================
-\renewcommand{\refname}{\normalsize Referencias}
+\renewcommand{\refname}{Referencias}
+\begingroup
+\footnotesize
+\let\oldthebibliography\thebibliography
+\renewcommand{\thebibliography}[1]{%
+    \oldthebibliography{#1}%
+    \setlength{\itemsep}{2pt plus 1pt minus 1pt}%
+    \setlength{\parskip}{0pt}%
+}
 \bibliographystyle{unsrt}
 \bibliography{references}
+\endgroup
 
 \end{document}

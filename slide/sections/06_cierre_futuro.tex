@@ -1,0 +1,34 @@
+\section{Limitaciones, trabajo futuro y otras aplicaciones}
+
+\begin{frame}{Conclusiones y puente hacia otras ciencias}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{0.49\textwidth}
+      \textbf{Principales hallazgos}
+      \footnotesize
+      \begin{enumerate}
+        \item \textbf{Evolución sobre diseño fijo:} NSGA-II rompe el colapso del kernel, recorta profundidad $49\text{--}72\%$ y supera a RBF en pocos datos ($N \le 200$).
+        \item \textbf{Parsimonia = resiliencia:} comprimir en simulación ideal iguala a entrenar con ruido a un costo \alert{$72\times\text{--}164\times$ menor}.
+      \end{enumerate}
+      \vspace{0.35em}
+      \begin{block}{Limitaciones actuales}
+        \footnotesize
+        \begin{itemize}
+          \item SVM RBF lidera en precisión desde $N\approx 400$.
+          \item FQK escala $\mathcal{O}(N^2)$ en ejecuciones sobre QPU real.
+          \item Dilema entre $n_{\mathrm{CX}}=0$ y sobrecosto de \texttt{SWAP}s en \textit{heavy-hex}.
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{alertblock}{¿Dónde más brilla este enfoque?}
+        \footnotesize
+        Problemas con \alert{pocas muestras ($N \le 200$)} y relaciones no lineales en $6\text{--}12$ variables medidas:
+        \begin{itemize}
+          \item \textbf{Astrofísica (púlsares HTRU2):} separar estrellas de neutrones de interferencia de radio usando $8$ estadísticos de señal sin PCA.
+          \item \textbf{Materiales y química:} clasificar fases magnéticas o estabilidad molecular a partir de pocos cálculos DFT costosos.
+          \item \textbf{Biomedicina clínica:} discriminar subtipos de cáncer o enfermedades raras con paneles cortos de biomarcadores y cohortes pequeñas.
+        \end{itemize}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}

@@ -1,0 +1,136 @@
+% Diagrama de respaldo en TikZ: Selección elitista (NSGA-II) y Normalizador estricto (= 8 parámetros)
+\begin{tikzpicture}[
+  font=\sffamily,
+  >=Stealth,
+  gH/.style={rectangle, rounded corners=1.3pt, fill=teal!80!black, text=white, font=\sffamily\bfseries\tiny, minimum width=5.2mm, minimum height=3.0mm, inner sep=0.5pt},
+  gCX/.style={rectangle, rounded corners=1.3pt, fill=magenta!70!pink, text=white, font=\sffamily\bfseries\tiny, minimum width=5.2mm, minimum height=3.0mm, inner sep=0.5pt},
+  gRx/.style={rectangle, rounded corners=1.3pt, fill=orange!65!yellow, text=white, font=\sffamily\bfseries\tiny, minimum width=5.2mm, minimum height=3.0mm, inner sep=0.5pt},
+  gRy/.style={rectangle, rounded corners=1.3pt, fill=blue!65!cyan, text=white, font=\sffamily\bfseries\tiny, minimum width=5.2mm, minimum height=3.0mm, inner sep=0.5pt},
+  gRz/.style={rectangle, rounded corners=1.3pt, fill=green!65!teal, text=white, font=\sffamily\bfseries\tiny, minimum width=5.2mm, minimum height=3.0mm, inner sep=0.5pt},
+  flow/.style={->, line width=1.35pt, draw=DarkCharcoal!85}
+]
+
+  % ==========================================================
+  % PANEL IZQUIERDO: SELECCIÓN ELITISTA (NSGA-II)
+  % ==========================================================
+  \draw[rounded corners=5pt, draw=DeepPurple!80, fill=SoftLilac!35, line width=0.95pt] (0.0, 0.0) rectangle (6.30, 7.80);
+  \fill[DeepPurple, rounded corners=3pt] (0.10, 7.16) rectangle (6.20, 7.70);
+  \node[font=\sffamily\bfseries\footnotesize, text=white] at (3.15, 7.43)
+    {1.\ Selección elitista (NSGA-II + \textit{crowding distance})};
+
+  \node[font=\sffamily\scriptsize, text=DarkCharcoal] at (3.15, 6.84)
+    {Ordenar $G^{(i)}$ ($P = 40$ circuitos) por Frente de Pareto};
+
+  % Bloque Élite (Top 20)
+  \draw[rounded corners=3pt, draw=AccentViolet, fill=SoftLilac!85, line width=0.85pt] (0.30, 4.18) rectangle (6.00, 6.56);
+  \foreach \yy/\rk in {6.18/\#1, 5.60/\#2, 5.02/\#20} {
+    \draw[rounded corners=2pt, draw=DeepPurple!65, fill=white, line width=0.6pt] (0.48, \yy-0.19) rectangle (4.82, \yy+0.19);
+    \draw[MutedSlate!70, line width=0.45pt] (0.62, \yy+0.07) -- (4.68, \yy+0.07);
+    \draw[MutedSlate!70, line width=0.45pt] (0.62, \yy-0.07) -- (4.68, \yy-0.07);
+    \fill[blue!65!cyan] (0.95, \yy+0.01) rectangle (1.35, \yy+0.13);
+    \fill[orange!65!yellow] (1.75, \yy-0.13) rectangle (2.15, \yy-0.01);
+    \fill[magenta!70!pink] (2.60, \yy-0.12) rectangle (3.00, \yy+0.12);
+    \fill[green!65!teal] (3.45, \yy+0.01) rectangle (3.85, \yy+0.13);
+    \fill[teal!80!black] (4.15, \yy-0.13) rectangle (4.50, \yy-0.01);
+    \node[font=\sffamily\bfseries\scriptsize, text=DeepPurple] at (5.40, \yy) {\rk};
+  }
+  \node[font=\sffamily\bfseries\scriptsize, text=AccentViolet] at (3.15, 4.48)
+    {Élite sobreviviente: 20 padres (Top 50\%)};
+
+  % Línea de corte 50%
+  \draw[dashed, line width=0.95pt, draw=red!75!black] (0.30, 3.90) -- (6.00, 3.90);
+  \node[font=\sffamily\bfseries\tiny, text=red!75!black, fill=SoftLilac!35, inner sep=2pt] at (3.15, 3.90) {Corte Top 50\%};
+
+  % Bloque Descartados (Bottom 20)
+  \foreach \yy/\rk in {3.40/\#21, 2.82/\#40} {
+    \draw[rounded corners=2pt, draw=MutedSlate!55, fill=gray!12, line width=0.55pt] (0.48, \yy-0.19) rectangle (4.82, \yy+0.19);
+    \draw[MutedSlate!45, line width=0.45pt] (0.62, \yy+0.07) -- (4.68, \yy+0.07);
+    \draw[MutedSlate!45, line width=0.45pt] (0.62, \yy-0.07) -- (4.68, \yy-0.07);
+    \fill[gray!45] (1.05, \yy+0.01) rectangle (1.45, \yy+0.13);
+    \fill[gray!45] (2.25, \yy-0.13) rectangle (2.65, \yy-0.01);
+    \fill[gray!45] (3.45, \yy+0.01) rectangle (3.85, \yy+0.13);
+    \node[font=\sffamily\scriptsize, text=MutedSlate] at (5.40, \yy) {\rk};
+  }
+  \node[font=\sffamily\scriptsize, text=MutedSlate] at (3.15, 2.36) {20 circuitos descartados};
+
+  % Caja de reemplazo elitista
+  \draw[rounded corners=3pt, draw=DeepPurple!65, fill=white, line width=0.75pt] (0.30, 0.28) rectangle (6.00, 2.04);
+  \node[font=\sffamily\bfseries\scriptsize, text=DeepPurple] at (3.15, 1.74) {Reemplazo elitista (población constante)};
+  \node[font=\sffamily\scriptsize, text=DarkCharcoal] at (3.15, 1.24)
+    {20 padres $\to$ 10 parejas $\to$ 20 hijos nuevos};
+  \node[font=\sffamily\scriptsize, text=DarkCharcoal] at (3.15, 0.70)
+    {\textcolor{AccentViolet}{\textbf{20 padres élite}} $+$ \textcolor{cyan!65!blue}{\textbf{20 hijos}} $=$ \textbf{40} en $G^{(i+1)}$};
+
+  % ==========================================================
+  % PANEL DERECHO: NORMALIZADOR ESTRICTO (= 8 PARÁMETROS)
+  % ==========================================================
+  \draw[rounded corners=5pt, draw=teal!80!black, fill=teal!5, line width=0.95pt] (6.95, 0.0) rectangle (13.85, 7.80);
+  \fill[teal!80!black, rounded corners=3pt] (7.05, 7.16) rectangle (13.75, 7.70);
+  \node[font=\sffamily\bfseries\footnotesize, text=white] at (10.40, 7.43)
+    {2.\ Normalizador estricto ($= 8$ parámetros)};
+
+  % Circuito con 7 rotaciones tras mutación
+  \node[font=\sffamily\bfseries\scriptsize, text=red!75!black] at (10.40, 6.82)
+    {Tras mutación ($R_y \to \mathrm{H}$): solo 7 rotaciones ($<8$)};
+
+  \draw[rounded corners=3pt, draw=red!55!black, fill=white, line width=0.75pt] (7.22, 4.98) rectangle (13.58, 6.56);
+  \foreach \yy/\ql in {6.16/$q_0$, 5.72/$q_1$, 5.24/$q_7$} {
+    \draw[line width=0.65pt, draw=MutedSlate] (7.74, \yy) -- (13.36, \yy);
+    \node[anchor=east, font=\sffamily\tiny\bfseries, text=DarkCharcoal] at (7.69, \yy) {\ql};
+  }
+  \foreach \dy in {-0.055, 0, 0.055} {\fill[MutedSlate] (7.50, 5.48+\dy) circle (0.55pt);}
+  \node[gRy] at (8.20, 6.16) {$R_y$};
+  \node[gRx] at (8.20, 5.72) {$R_x$};
+  \draw[line width=1.0pt, draw=magenta!70!pink] (9.12, 6.16) -- (9.12, 5.72);
+  \fill[magenta!70!pink] (9.12, 6.16) circle (1.6pt);
+  \node[gCX] at (9.12, 5.72) {$\mathrm{CX}$};
+  \node[gH]  at (9.12, 5.24) {$\mathrm{H}$};
+  \node[gRz] at (10.04, 6.16) {$R_z$};
+  \node[gRy] at (10.04, 5.24) {$R_y$};
+  \node[gRz] at (10.96, 6.16) {$R_z$};
+  \node[gRx] at (10.96, 5.72) {$R_x$};
+  \draw[rounded corners=2pt, draw=red!80!black, fill=red!10, dashed, line width=0.9pt] (11.50, 5.95) rectangle (12.26, 6.37);
+  \node[gH]  at (11.88, 6.16) {$\mathrm{H}$};
+  \node[gRz] at (11.88, 5.24) {$R_z$};
+  \node[font=\sffamily\bfseries\tiny, text=red!80!black] at (12.78, 6.16) {$7 < 8$};
+
+  % Flecha al normalizador
+  \draw[flow] (10.40, 4.92) -- (10.40, 4.24);
+  \node[font=\sffamily\bfseries\scriptsize, text=DeepPurple, anchor=west] at (10.54, 4.58) {Normalizador (\texttt{QOOP})};
+
+  % Circuito normalizado (+Rx -> 8 rotaciones)
+  \node[font=\sffamily\bfseries\scriptsize, text=DeepPurple] at (10.40, 3.98)
+    {Circuito normalizado: 8 rotaciones exactas};
+
+  \draw[rounded corners=3pt, draw=DeepPurple!70, fill=white, line width=0.75pt] (7.22, 2.14) rectangle (13.58, 3.74);
+  \foreach \yy/\ql in {3.34/$q_0$, 2.90/$q_1$, 2.42/$q_7$} {
+    \draw[line width=0.65pt, draw=MutedSlate] (7.74, \yy) -- (13.36, \yy);
+    \node[anchor=east, font=\sffamily\tiny\bfseries, text=DarkCharcoal] at (7.69, \yy) {\ql};
+  }
+  \foreach \dy in {-0.055, 0, 0.055} {\fill[MutedSlate] (7.50, 2.66+\dy) circle (0.55pt);}
+  \node[gRy] at (8.20, 3.34) {$R_y$};
+  \node[gRx] at (8.20, 2.90) {$R_x$};
+  \draw[line width=1.0pt, draw=magenta!70!pink] (9.12, 3.34) -- (9.12, 2.90);
+  \fill[magenta!70!pink] (9.12, 3.34) circle (1.6pt);
+  \node[gCX] at (9.12, 2.90) {$\mathrm{CX}$};
+  \node[gH]  at (9.12, 2.42) {$\mathrm{H}$};
+  \node[gRz] at (10.04, 3.34) {$R_z$};
+  \node[gRy] at (10.04, 2.42) {$R_y$};
+  \node[gRz] at (10.96, 3.34) {$R_z$};
+  \node[gRx] at (10.96, 2.90) {$R_x$};
+  \node[gH]  at (11.88, 3.34) {$\mathrm{H}$};
+  \node[gRz] at (11.88, 2.42) {$R_z$};
+  \draw[rounded corners=2pt, draw=green!55!black, fill=green!12, dashed, line width=0.95pt] (12.44, 2.20) rectangle (13.20, 2.64);
+  \node[gRx] at (12.82, 2.42) {$R_x$};
+  \node[font=\sffamily\bfseries\tiny, text=green!45!black] at (12.82, 2.84) {$+R_x$};
+
+  % Caja de reglas del normalizador
+  \draw[rounded corners=3pt, draw=teal!70!black, fill=white, line width=0.75pt] (7.22, 0.28) rectangle (13.58, 1.90);
+  \node[font=\sffamily\scriptsize, text=DarkCharcoal, anchor=west] at (7.42, 1.56)
+    {\textcolor{teal!75!black}{\textbf{Si $<8$ rot.:}} rellena al final con rotaciones $R_x$};
+  \node[font=\sffamily\scriptsize, text=DarkCharcoal, anchor=west] at (7.42, 1.09)
+    {\textcolor{orange!75!black}{\textbf{Si $>8$ rot.:}} trunca el circuito tras la 8.ª rotación};
+  \node[font=\sffamily\scriptsize, text=DarkCharcoal, anchor=west] at (7.42, 0.62)
+    {\textcolor{DeepPurple}{\textbf{Garantía:}} $8$ parámetros $\leftrightarrow 8$ variables SUSY};
+
+\end{tikzpicture}

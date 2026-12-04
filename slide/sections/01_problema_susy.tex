@@ -1,0 +1,68 @@
+\section{El problema: Supersimetría y los datos de SUSY}
+
+\begin{frame}{Del Modelo Estándar a la supersimetría (SUSY)}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{0.45\textwidth}
+      \centering
+      \IfFileExists{figures/modelo_estandar.pdf}{%
+        \includegraphics[width=\linewidth,height=0.62\textheight,keepaspectratio]{modelo_estandar.pdf}%
+      }{%
+        \imgplaceholder{4.6}{Espacio para imagen:\\Modelo Estándar de partículas}{slide/figures/modelo\_estandar.pdf}%
+      }
+      \figcaption{\textbf{Figura 1:} Partículas fundamentales del Modelo Estándar y marco de su extensión supersimétrica.}
+    \end{column}
+    \begin{column}{0.52\textwidth}
+      \textbf{¿Por qué es clave la supersimetría?}
+      \begin{itemize}
+        \item El \textbf{Modelo Estándar} clasifica las partículas en \textit{fermiones} (materia) y \textit{bosones} (fuerzas), pero no explica la materia oscura ni incluye la gravedad.
+        \item La \alert{supersimetría (SUSY)} vincula ambos sectores proponiendo compañeras pesadas (\textit{spartículas}) y actúa como puente central en física teórica:
+        \begin{itemize}
+          \item \textbf{Materia oscura:} la partícula SUSY más ligera (p.\,ej.\ neutralino) es candidata natural.
+          \item \textbf{Higgs y unificación:} estabiliza la masa del Higgs (problema de la jerarquía) y favorece la unificación de fuerzas (GUT).
+          \item \textbf{Cuerdas y supergravedad:} es ingrediente esencial de la \alert{teoría de supercuerdas} y de modelos de gravedad cuántica.
+        \end{itemize}
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{El reto experimental: detectar señales SUSY sin fórmulas a mano}
+  \vspace*{0.55em}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{0.55\textwidth}
+      \textbf{Colisiones protón--protón y conjunto SUSY}\par
+      \vspace{0.35em}
+      {\centering\fitwidth{\scriptsize$
+        \begin{aligned}
+          &\text{\textcolor{AccentViolet}{\textbf{Señal SUSY ($y=1$):}}} \\[-0.15em]
+          &\quad pp \longrightarrow \tilde{\chi}_1^+ \tilde{\chi}_1^- \longrightarrow (W^+ \tilde{\chi}_1^0) + (W^- \tilde{\chi}_1^0) \longrightarrow \underbrace{\ell^+ + \ell^-}_{\text{visibles}} + \underbrace{\nu + \bar{\nu} + 2\tilde{\chi}_1^0}_{\text{invisibles }(E_T^{\mathrm{miss}})} \\[0.45em]
+          &\text{\textcolor{MutedSlate}{\textbf{Fondo Modelo Estándar ($y=0$):}}} \\[-0.15em]
+          &\quad pp \longrightarrow W^+ W^- \longrightarrow \underbrace{\ell^+ + \ell^-}_{\text{visibles}} + \underbrace{\nu + \bar{\nu}}_{\text{invisibles }(E_T^{\mathrm{miss}})}
+        \end{aligned}
+      $}\par}
+      \vspace{0.28em}
+      \footnotesize
+      \begin{itemize}
+        \item El conjunto \textbf{SUSY} reúne $5\times 10^6$ eventos ($54.24\%$ fondo vs.\ $45.76\%$ señal) con \textbf{18 variables}:
+          \begin{itemize}
+            \item \alert{8 observables crudas} medidas por el detector ($p_{T,1}, p_{T,2}, \eta_1, \eta_2, \phi_1, \phi_2, E_T^{\mathrm{miss}}, \phi_{\mathrm{MET}}$).
+            \item 10 variables no lineales derivadas a mano por físicos.
+          \end{itemize}
+      \end{itemize}
+      \vspace{0.25em}
+      \begin{block}{Nuestra pregunta de investigación}
+        \footnotesize
+        ¿Puede un clasificador cuántico recuperar la señal física usando \alert{solo las 8 observables crudas}, sin ingeniería manual de variables?
+      \end{block}
+    \end{column}
+    \begin{column}{0.42\textwidth}
+      \centering
+      \IfFileExists{figures/acelerador_particulas.pdf}{%
+        \includegraphics[width=\linewidth,height=0.62\textheight,keepaspectratio]{acelerador_particulas.pdf}%
+      }{%
+        \imgplaceholder{4.6}{Espacio para imagen:\\Acelerador de partículas / detector}{slide/figures/acelerador\_particulas.pdf}%
+      }
+      \figcaption{\textbf{Figura 2:} Colisiones protón--protón y detección de observables cinemáticas crudas en un acelerador de partículas.}
+    \end{column}
+  \end{columns}
+\end{frame}

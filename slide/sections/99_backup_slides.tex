@@ -1,0 +1,474 @@
+\appendix
+
+\begin{frame}[standout]
+  \LARGE \textbf{Material de respaldo}\\[0.5em]
+  \normalsize \normalfont
+  \color{SoftLilac}
+  Detalles metodológicos, ecuaciones y tablas para discusión
+\end{frame}
+
+% ==========================================
+% RESPALDO SECCIÓN 1: EL PROBLEMA (SUSY)
+% ==========================================
+\begin{frame}{Distribuciones marginales completas de las 8 observables crudas de SUSY}
+  \centering
+  \includegraphics[width=\textwidth,height=0.72\textheight,keepaspectratio]{fig01_kinematic_distributions.pdf}
+  \figcaption{\textbf{Figura B1:} Distribuciones marginales (histograma y densidad por núcleo) de las 8 observables cinemáticas crudas de SUSY para señal y fondo (magnitudes hasta $P_{99.5}$).}
+\end{frame}
+
+\begin{frame}{¿Por qué 8 qubits sin PCA? Irreducibilidad y protocolo sellado}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{0.55\textwidth}
+      \centering
+      \includegraphics[width=\linewidth,height=0.65\textheight,keepaspectratio]{fig04_pca_and_manifold_separability.pdf}
+      \figcaption{\textbf{Figura B2:} (a) Varianza explicada por PCA y proyecciones 2D de (b) PCA y (c) t-SNE ($N=2\,000$) sobre las 8 observables crudas.}
+    \end{column}
+    \begin{column}{0.42\textwidth}
+      \textbf{Irreducibilidad dimensional}
+      \footnotesize
+      \begin{itemize}
+        \item 2 PCs apenas cubren $40.61\%$ y 6 PCs $89.14\%$ ($<90\%$) $\Rightarrow$ mapeo directo \alert{$8\text{ variables} \to 8\text{ qubits}$} sin PCA.
+        \item \textbf{Brecha no lineal:} Regresión Logística marca $76.75\%$ en 8 crudas vs.\ $78.99\%$ en 18 ($+2.24\text{ pp}$).
+      \end{itemize}
+      \vspace{0.2em}
+      \begin{block}{Control experimental estricto}
+        \footnotesize
+        \begin{itemize}
+          \item \textit{MinMax} ingenuo comprime $85\text{--}93\%$ de eventos en el $10\%$ inferior ($H_{\mathrm{norm}}\approx 0.33\text{--}0.46$).
+          \item Particiones disjuntas selladas (SHA-256): \texttt{holdout\_10k}, \texttt{dev\_50k} y \texttt{quantum\_pool\_5k}.
+        \end{itemize}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ==========================================
+% RESPALDO SECCIÓN 2: SVM CLÁSICO
+% ==========================================
+\begin{frame}{Ablación de escaladores y transformadores clásicos (SVM RBF)}
+  \tabcaption{\textbf{Tabla B1:} Comparativa de 6 preprocesadores en SVM RBF sobre las 8 observables crudas de SUSY ($N_{\mathrm{tune}}=10\,000$, 5-fold CV estratificada).}
+  \centering
+  \fitwidth{%
+    \scriptsize
+    \setlength{\tabcolsep}{5pt}
+    \begin{tabular}{lccccc}
+      \toprule
+      \textbf{Escalador / Transformador} & \textbf{ROC-AUC} & \textbf{Acc.\ (\%)} & \textbf{Acc.\ Bal.\ (\%)} & \textbf{F1} & \textbf{SV (\%)} \\
+      \midrule
+      \textbf{P01--P99 Clip + MinMax($[0,2\pi]$)} & $\mathbf{0.8535 \pm 0.0059}$ & $\mathbf{78.52 \pm 0.66}$ & $\mathbf{77.63}$ & $0.7411$ & $52.97$ \\
+      \texttt{StandardScaler} & $0.8523 \pm 0.0073$ & $78.47 \pm 0.64$ & $77.55$ & $0.7391$ & $52.57$ \\
+      \texttt{MinMaxScaler($[0,2\pi]$)} & $0.8492 \pm 0.0042$ & $77.80 \pm 0.40$ & $76.74$ & $0.7259$ & \alert{$57.53$} \\
+      \texttt{QuantileTransformer(normal)} & $0.8489 \pm 0.0080$ & $78.28 \pm 0.60$ & $77.52$ & $0.7430$ & $53.10$ \\
+      \texttt{RobustScaler} & $0.8482 \pm 0.0076$ & $78.16 \pm 0.85$ & $77.26$ & $0.7364$ & $\mathbf{51.79}$ \\
+      \texttt{QuantileTransformer(uniform)} & $0.8466 \pm 0.0088$ & $78.23 \pm 0.78$ & $77.54$ & $\mathbf{0.7446}$ & $52.27$ \\
+      \bottomrule
+    \end{tabular}%
+  }
+  \vspace{0.35em}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Por qué gana \texttt{Clip P01--P99 + MinMax} en RBF}
+        \footnotesize
+        Controla los atípicos extremos ($6\text{--}7\%$) sin destruir la métrica euclidiana de las colas de alta energía en $p_T$ y $E_T^{\mathrm{miss}}$, liderando en ROC-AUC y exactitud.
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{alertblock}{Contraste frente a codificación cuántica}
+        \footnotesize
+        \texttt{MinMax} directo comprime las colas y eleva vectores de soporte a $57.53\%$. \texttt{QuantileTransformer(uniform)} queda último en RBF clásico, pero estabiliza circuitos cuánticos entrelazados.
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Curvas de aprendizaje clásicas completas (4 métricas)}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{0.59\textwidth}
+      \centering
+      \includegraphics[width=\linewidth,height=0.66\textheight,keepaspectratio]{fig04_learning_curves.pdf}
+      \figcaption{\textbf{Figura B3:} Panel completo de SVM RBF y Lineal (8 crudas, \texttt{holdout\_10k}): exactitud, ROC-AUC, proporción de vectores de soporte y tiempo de entrenamiento.}
+    \end{column}
+    \begin{column}{0.38\textwidth}
+      \begin{block}{Diagnóstico de escalamiento}
+        \footnotesize
+        \begin{itemize}
+          \item \textbf{Vectores de soporte:} RBF baja de $59.6\%$ a $48.5\%$; Lineal permanece cerca de $89\%$.
+          \item \textbf{Tiempo de ajuste:} RBF escala de $0.07\text{ s}$ ($N=2\text{k}$) a $31.52\text{ s}$ ($N=50\text{k}$).
+          \item \textbf{Reservorio 50/50:} en $N=2\text{k}$ mejora a RBF ($0.8396$ vs.\ $0.8358$), respaldando \texttt{quantum\_pool\_5k}.
+        \end{itemize}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ==========================================
+% RESPALDO SECCIÓN 3: QSVM ESTÁTICO
+% ==========================================
+\begin{frame}{Protocolo sellado (SHA-256) y ablación angular $3\times 2$}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.42\textwidth}
+      \begin{block}{Particiones disjuntas (5M eventos, semilla 42)}
+        \scriptsize
+        \begin{itemize}
+          \item \texttt{holdout\_10k} ($10\,000$ estrat.): sellado para prueba final ($p_{\mathrm{KS}}\ge 0.2017$).
+          \item \texttt{dev\_50k} ($50\,000$ estrat.): línea base clásica ($p_{\mathrm{KS}}\ge 0.0604$).
+          \item \texttt{quantum\_pool\_5k / 2k}: reservorios 50/50 para QSVM y GA-QSVM.
+          \item \textbf{Cero \textit{data leakage}:} escaladores dentro de \texttt{Pipeline} + 5-fold CV + \textit{bootstrap} 95\% ($B=1\,000$) + McNemar.
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.55\textwidth}
+      \tabcaption{\textbf{Tabla B2:} Ablación angular $3\times 2$ sobre 8 crudas ($N_{\mathrm{train}}=1\,000$, 3 semillas, ROC-AUC).}
+      \centering
+      \fitwidth{%
+        \scriptsize
+        \setlength{\tabcolsep}{4pt}
+        \begin{tabular}{llcccc}
+          \toprule
+          \textbf{Escalador} & \textbf{Rango} & \textbf{Z-PQK} & \textbf{ZZ-FQK} & \textbf{Media CV} & $\mathbf{\sigma_{\mathrm{CV}}}$ \\
+          \midrule
+          \textbf{Cuantil Unif.} & $\mathbf{[0,\pi]}$ & $0.8122$ & $\mathbf{0.6738}$ & $\mathbf{0.7357}$ & $\mathbf{0.0850}$ \\
+          MinMax & $[0,\pi]$ & $\mathbf{0.8422}$ & $0.5269$ & $0.7195$ & $0.1491$ \\
+          Clip $P_1\text{--}P_{99}$ & $[0,\pi]$ & $0.8341$ & $0.5333$ & $0.7152$ & $0.1374$ \\
+          MinMax & $[0,2\pi]$ & $0.8168$ & $0.5148$ & $0.7028$ & $0.1370$ \\
+          Cuantil Unif. & $[0,2\pi]$ & $0.6496$ & $0.5128$ & $0.5925$ & $0.0758$ \\
+          \bottomrule
+        \end{tabular}%
+      }
+      \vspace{0.3em}
+      \begin{alertblock}{Compromiso clave}
+        \scriptsize
+        $[0,\pi]$ evita plegamiento de fase ($+0.0705$ CV AUC). \texttt{MinMax([0,$\pi$])} iguala a RBF ($0.8422$) en \texttt{Z-PQK}, pero colapsa en \texttt{ZZ-FQK} ($0.5269$). \texttt{quantile\_uniform\_0\_pi} estabiliza circuitos entrelazados a costa de comprimir colas de $p_T$.
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Ejemplo de circuito fijo real: \texttt{EfficientSU2} (8 qubits)}
+  \centering
+  \includegraphics[width=\textwidth,height=0.68\textheight,keepaspectratio]{circuito_cuantico.pdf}
+  \figcaption{\textbf{Figura B4:} Circuito real \texttt{EfficientSU2} (\texttt{linear}, $r=1$, mejor \textit{ansatz} fijo FQK): vinculación cíclica de las 8 observables crudas de SUSY con $d_{\mathrm{tr}}=11$ y $7$ puertas \texttt{CX}.}
+\end{frame}
+
+\begin{frame}{Benchmark completo de circuitos cuánticos fijos (Exp.\ 3)}
+  \tabcaption{\textbf{Tabla B3:} Métricas completas ($N_{\mathrm{train}}=1\,000$, 5 semillas, \texttt{holdout\_10k}) incluyendo repeticiones, calibración (Brier) y proporción de vectores de soporte (SV\%).}
+  \centering
+  \fitwidth{%
+    \scriptsize
+    \setlength{\tabcolsep}{4.5pt}
+    \begin{tabular}{lccccccc}
+      \toprule
+      \textbf{Modelo ($n=8$ qubits, \texttt{quantile\_uniform\_0\_pi})} & \textbf{Reps} & $\mathbf{d_{\mathrm{tr}}}$ & $\mathbf{n_{\mathrm{CX}}}$ & \textbf{ROC-AUC} & \textbf{Acc.\ (\%)} & \textbf{Brier} & \textbf{SV (\%)} \\
+      \midrule
+      \textbf{Control clásico: SVM RBF} & --- & --- & --- & $\mathbf{0.8423}$ & $\mathbf{76.92}$ & $\mathbf{0.1594}$ & $53.9$ \\
+      \midrule
+      Mejor fijo PQK: \texttt{ZFeatureMap} & $1$ & $3$ & $0$ & $0.8081$ & $74.22$ & $0.1780$ & $70.4$ \\
+      Mejor fijo FQK: \texttt{EfficientSU2 (linear)} & $1$ & $11$ & $7$ & $0.8045$ & $72.70$ & $0.1807$ & $100.0$ \\
+      \texttt{EfficientSU2 (linear)} — FQK & $2$ & $15$ & $14$ & $0.7965$ & $67.00$ & $0.1843$ & $100.0$ \\
+      \texttt{ZZFeatureMap (linear)} — FQK & $1$ & $24$ & $14$ & $0.6738$ & $60.45$ & $0.2260$ & $100.0$ \\
+      \texttt{ZZFeatureMap (linear)} — FQK & $3$ & $42$ & $42$ & $0.5817$ & $56.20$ & $0.2447$ & $100.0$ \\
+      \texttt{ZZFeatureMap (full)} — FQK & $3$ & $96$ & $168$ & \alert{$0.5639$} & \alert{$55.80$} & $0.2465$ & $100.0$ \\
+      \bottomrule
+    \end{tabular}%
+  }
+  \vspace{0.35em}
+  \begin{block}{Observación técnica}
+    \footnotesize
+    Todos los \textit{ansätze} FQK fijos alcanzan $94.5\text{--}100\%$ de vectores de soporte por concentración del kernel; \texttt{TwoLocal(ry,rz;cx;linear)} produce circuitos e indicadores idénticos a \texttt{EfficientSU2(linear)}.
+  \end{block}
+\end{frame}
+
+\begin{frame}{Diagnóstico completo de concentración del kernel (FQK vs.\ PQK)}
+  \centering
+  \includegraphics[width=\textwidth,height=0.72\textheight,keepaspectratio]{fig03_kernel_concentration_diagnostics.pdf}
+  \figcaption{\textbf{Figura B5:} Matrices de Gram ordenadas por clase, decaimiento de $\mathrm{Var}(K_{i\neq j})$ vs.\ $n_{\mathrm{CX}}$ y contraste $\mathrm{cKTA}$ frente al rango efectivo espectral ($N_{\mathrm{diag}}=400$).}
+\end{frame}
+
+% ==========================================
+% RESPALDO SECCIÓN 4: GA-QSVM MULTIOBJETIVO
+% ==========================================
+\begin{frame}{Detalle evolutivo: selección elitista (NSGA-II) y normalizador}
+  \vfill
+  \centering
+  \resizebox{0.93\textwidth}{!}{\input{figures/backup_seleccion_normalizador.tex}}
+  \vspace{0.28em}
+  \figcaption{\textbf{Figura B6:} Mecanismos de control evolutivo en GA-QSVM: selección elitista con \textit{crowding distance} ($20\text{ élite} + 20\text{ hijos} = 40$) y normalización estricta a 8 parámetros.}
+  \vfill
+\end{frame}
+
+\begin{frame}{Convergencia evolutiva completa: FQK y PQK (200 generaciones)}
+  \centering
+  \includegraphics[width=\textwidth,height=0.72\textheight,keepaspectratio]{fig02_convergence_and_hypervolume.pdf}
+  \figcaption{\textbf{Figura B7:} Convergencia multi-semilla completa (5 métricas $\times$ 2 núcleos): ROC-AUC de validación, profundidad $d_{\mathrm{tr}}$, conteo $n_{\mathrm{CX}}$ e hipervolumen normalizado 2D y 3D.}
+\end{frame}
+
+\begin{frame}{Geometría espectral completa de circuitos evolucionados (Exp.\ 4)}
+  \tabcaption{\textbf{Tabla B4:} Métricas completas de circuitos congelados ($N_{\mathrm{train}}=1\,000$) y geometría del kernel ($N_{\mathrm{diag}}=400$: $r_{\mathrm{eff}}$ y $\mathrm{cKTA}$).}
+  \centering
+  \fitwidth{%
+    \scriptsize
+    \setlength{\tabcolsep}{5pt}
+    \begin{tabular}{lccccccc}
+      \toprule
+      \textbf{Arquitectura representativa} & $\mathbf{d_{\mathrm{tr}}}$ & $\mathbf{n_{\mathrm{CX}}}$ & \textbf{ROC-AUC} & \textbf{Acc.\ (\%)} & $\mathbf{r_{\mathrm{eff}}}$ & \textbf{cKTA} & $\mathbf{t_{\mathrm{on}}}$ (s) \\
+      \midrule
+      Control clásico: SVM RBF & --- & --- & $0.8423$ & $76.92$ & --- & --- & $0.189$ \\
+      \midrule
+      GA-PQK Monoobjetivo ($m=0$) & $8$ & $7$ & $\mathbf{0.8353}$ & $\mathbf{76.48}$ & $4.96$ & $0.281$ & $0.430$ \\
+      GA-PQK Pareto-2D (rodilla) & $5$ & $6$ & $\mathbf{0.8352}$ & $76.23$ & $6.52$ & $\mathbf{0.295}$ & $0.433$ \\
+      GA-PQK Pareto-3D (superficial) & $\mathbf{1}$ & $\mathbf{0}$ & $0.8299$ & $76.23$ & $3.87$ & $0.280$ & $\mathbf{0.347}$ \\
+      \midrule
+      GA-FQK Pareto-3D (máx.\ des.) & $6$ & $3$ & $\mathbf{0.8310}$ & $76.00$ & $14.69$ & $\mathbf{0.206}$ & $0.515$ \\
+      GA-FQK Pareto-3D (rodilla) & $3$ & $0$ & $0.8247$ & $\mathbf{76.08}$ & $33.59$ & $0.167$ & $0.481$ \\
+      GA-FQK Monoobjetivo ($m=0$) & $7$ & $4$ & $0.8245$ & $75.18$ & $14.92$ & $0.191$ & $0.620$ \\
+      \bottomrule
+    \end{tabular}%
+  }
+  \vspace{0.35em}
+  \begin{block}{Reversión cuantitativa de la concentración}
+    \footnotesize
+    En FQK, $r_{\mathrm{eff}}$ cae $15.2\times$ (de $362.1$ a $23.8$ en media) y $\mathrm{cKTA}$ se triplica ($0.0596\to 0.1844$). En PQK, $\mathrm{cKTA}$ sube $3.67\times$ ($0.0785\to 0.2878$).
+  \end{block}
+\end{frame}
+
+\begin{frame}{Curvas de aprendizaje evolucionadas completas (ROC-AUC y Exactitud)}
+  \centering
+  \includegraphics[width=\textwidth,height=0.70\textheight,keepaspectratio]{fig05_evolved_learning_curves.pdf}
+  \figcaption{\textbf{Figura B8:} Curvas de aprendizaje completas (ROC-AUC y Accuracy) sobre \texttt{holdout\_10k} ($N_{\mathrm{train}}\in\{100,\dots,2\,000\}$, 5 semillas).}
+\end{frame}
+
+\begin{frame}{¿Por qué Pareto-3D llega a $n_{\mathrm{CX}}=0$? Separabilidad vs.\ entrelazamiento}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \textbf{Bifurcación observada sin sesgo artificial}
+      \footnotesize
+      \begin{itemize}
+        \item No impusimos $n_{\mathrm{CX}}\ge 1$ para observar cuándo la evolución retiene entrelazamiento orgánicamente.
+        \item \textbf{Rodillas Pareto-3D ($n_{\mathrm{CX}}=0$):} estados producto separables (clásicamente simulables), pero con \alert{máxima fidelidad física} en silicio ($0$ puertas \texttt{CZ}, $0$ \texttt{SWAP}s, $r=0.9972$ en \texttt{ibm\_fez}).
+        \item \textbf{Soluciones entrelazadas del frente:} \texttt{GA-PQK Pareto-2D} ($n_{\mathrm{CX}}=6$), \texttt{GA-FQK Pareto-3D Max-Perf} ($n_{\mathrm{CX}}=3$) y \texttt{Single-Obj} ($n_{\mathrm{CX}}=7$).
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{alertblock}{¿Aporta algo el entrelazamiento en SUSY?}
+        \footnotesize
+        \begin{itemize}
+          \item \textbf{Anatomía física:} las puertas \texttt{CX} sobrevivientes se concentran en $p_{T,1}, E_T^{\mathrm{miss}}, p_{T,2}$ y $\phi_2$, las observables más discriminantes.
+          \item \textbf{Ganancia ideal:} $+0.0054$ a $+0.0063$ de ROC-AUC frente a las soluciones separables.
+          \item \textbf{En \texttt{ibm\_fez} real:} \texttt{GA-PQK Pareto-2D} logra el mayor ROC-AUC ($0.8474$, $81.7\%$ Acc.), aunque paga $37$ \texttt{CZ} por enrutamiento \textit{heavy-hex}.
+        \end{itemize}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ==========================================
+% RESPALDO SECCIÓN 5: RUIDO NISQ Y HARDWARE REAL
+% ==========================================
+\begin{frame}{Formulación matemática de canales de ruido NISQ (CPTP)}
+  \scriptsize
+  Simulador exacto en matriz de densidad $\rho(\mathbf{x})\in\mathbb{C}^{256\times 256}$ (validado a $\mathrm{atol}\le 10^{-10}$ frente a Qiskit \texttt{DensityMatrix}/\texttt{Kraus}/\texttt{SuperOp}), por capas con $t_{1q}=50\text{ ns}$ y $t_{2q}=300\text{ ns}$:
+  \vspace{0.2em}
+  \begin{itemize}
+    \item \textbf{Despolarización} ($p_{1q}=0.1\,p_{2q},\; p_{2q}\in[0,0.10]$):
+    $$\mathcal{E}_{\mathrm{dep}}^{(1)}(\rho)=(1-p_{1q})\rho+p_{1q}\frac{I_2}{2}\otimes\mathrm{Tr}_q(\rho), \qquad \mathcal{E}_{\mathrm{dep}}^{(2)}(\rho)=(1-p_{2q})\rho+p_{2q}\frac{I_4}{4}\otimes\mathrm{Tr}_{q_c,q_t}(\rho)$$
+    \item \textbf{Relajación térmica ($T_1/T_2$)} sobre los 8 qubits (incluidos inactivos) al cierre de cada capa $t_{\mathrm{capa}}$:
+    $$\rho_{00}\mapsto\rho_{00}+\left(1-e^{-t_{\mathrm{capa}}/T_1}\right)\rho_{11}, \quad \rho_{11}\mapsto e^{-t_{\mathrm{capa}}/T_1}\rho_{11}, \quad \rho_{01}\mapsto e^{-t_{\mathrm{capa}}/T_2}\rho_{01}$$
+    \item \textbf{Error coherente de rotación:} $\theta\mapsto(1+\delta_{\mathrm{rel}})\theta+\delta_{\mathrm{add}}$ (con reentrenamiento y bajo deriva sin reentrenar).
+  \end{itemize}
+  \vspace{0.15em}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Perfil compuesto ($\lambda\in[0,3.0]$)}
+        \scriptsize
+        Nominal $\lambda=1.0$: $p_{2q}=0.01$, $T_1=100\,\mu\text{s}$, $T_2=80\,\mu\text{s}$, $\delta_{\mathrm{rel}}=0.05$; puente de lectura $\epsilon\in[0,0.50]$.
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Índice de retención ajustado al azar}
+        \scriptsize
+        $$R_{\mathrm{AUC}}(\eta)=\frac{\mathrm{AUC}(\eta)-0.5}{\max(\mathrm{AUC}(0)-0.5,\,10^{-6})}$$
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Auditoría completa de resiliencia, pureza y colapso geométrico bajo ruido}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{0.49\textwidth}
+      \centering
+      \includegraphics[width=\linewidth,height=0.64\textheight,keepaspectratio]{fig03_retention_and_structural_correlation.pdf}
+      \figcaption{\textbf{Figura B9:} Índices $\mathrm{AURC}$ y $R_{\mathrm{AUC}}$ (aislando artefacto de piso), pérdida de pureza y deriva coherente vs.\ $d_{\mathrm{tr}}$.}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \centering
+      \includegraphics[width=\linewidth,height=0.64\textheight,keepaspectratio]{fig04_noise_induced_kernel_collapse.pdf}
+      \figcaption{\textbf{Figura B10:} Evolución de pureza media, $\mathrm{Var}(K_{i\neq j})$, rango efectivo y $\mathrm{cKTA}$ a lo largo de $\lambda\in[0,3.0]$.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Auditoría de tiempos: \textit{Offline} vs.\ \textit{Online} y \textit{Noise-Aware GA}}
+  \tabcaption{\textbf{Tabla B5:} Desempeño, pureza y tiempos \textit{offline}/\textit{online} (1 hilo) de Pareto ideal frente a \textit{Noise-Aware GA} en \texttt{holdout\_10k}.}
+  \centering
+  \fitwidth{%
+    \scriptsize
+    \setlength{\tabcolsep}{4pt}
+    \begin{tabular}{lccccccc}
+      \toprule
+      \textbf{Arquitectura / Régimen} & $\mathbf{d_{\mathrm{tr}}}$ & $\mathbf{n_{\mathrm{CX}}}$ & \textbf{AUC ($\lambda=3$)} & \textbf{Pur.\ ($\lambda=3$)} & $\mathbf{t_{\mathrm{evol}}}$ \textbf{(s)} & \textbf{Costo / run (eval)} & $\mathbf{t_{\mathrm{on}}}$ ($\lambda=1$) \\
+      \midrule
+      GA-PQK Pareto-2D Knee (Ideal) & $5$ & $6$ & $0.8314$ & $0.655$ & $69.1$ & $1.0\times$ ($1.0\times$) & $115.23\text{ s}$ \\
+      \textbf{GA-PQK Pareto-3D Shallow (Ideal)} & $\mathbf{1}$ & $\mathbf{0}$ & $0.8281$ & $\mathbf{0.971}$ & $\mathbf{69.2}$ & $\mathbf{1.0\times}$ ($\mathbf{1.0\times}$) & $\mathbf{17.80\text{ s}}$ \\
+      NA-PQK Noise-Aware Pareto-3D & $2$ & $0$ & $0.8291$ & $0.967$ & $4\,996.6$ & $72.2\times$ ($240.7\times$) & $28.29\text{ s}$ \\
+      NA-PQK Noise-Aware Single & $12$ & $4$ & $0.8328$ & $0.604$ & $10\,067.0$ & $145.5\times$ ($485.0\times$) & $199.55\text{ s}$ \\
+      \midrule
+      \textbf{GA-FQK Pareto-3D Max-Perf (Ideal)} & $6$ & $3$ & $\mathbf{0.8286}$ & $0.735$ & $\mathbf{72.8}$ & $\mathbf{1.0\times}$ ($\mathbf{1.0\times}$) & --- \\
+      GA-FQK Pareto-3D Knee (Ideal) & $3$ & $0$ & $0.8240$ & $\mathbf{0.944}$ & $72.8$ & $1.0\times$ ($1.0\times$) & $83.76\text{ s}$ \\
+      NA-FQK Noise-Aware Pareto-3D & $3$ & $0$ & $0.8267$ & $0.933$ & $5\,714.6$ & $78.5\times$ ($261.8\times$) & $98.28\text{ s}$ \\
+      NA-FQK Noise-Aware Single & $11$ & $8$ & $0.8260$ & $0.456$ & $11\,937.6$ & $164.0\times$ ($546.8\times$) & $273.27\text{ s}$ \\
+      \midrule
+      Fixed-PQK \texttt{ZZ-Lin} ($r=3$) & $42$ & $42$ & $0.5944$ & $0.023$ & --- & --- & $729.50\text{ s}$ \\
+      Control SVM RBF Clásico & --- & --- & $0.8423$ & $1.000$ & $0.0$ & --- & $0.35\text{ s}$ \\
+      \bottomrule
+    \end{tabular}%
+  }
+  \vspace{0.3em}
+  \begin{block}{Conclusión de costo computacional}
+    \scriptsize
+    \begin{itemize}
+      \item El ruido por sí solo \textbf{no} induce parsimonia en monoobjetivo ($d_{\mathrm{tr}}=11\text{--}12$).
+      \item \textbf{Pareto ideal} iguala o supera la resiliencia con \alert{$72\times$ a $164\times$ menos costo \textit{offline}} ($241\times$ a $547\times$ por evaluación) y acelera la inferencia \textit{online} ruidosa hasta $41\times$ frente a circuitos fijos profundos.
+    \end{itemize}
+  \end{block}
+\end{frame}
+
+\begin{frame}{Hardware superconductor: topología \textit{heavy-hex} y muestreo finito}
+  \centering
+  \includegraphics[width=\textwidth,height=0.46\textheight,keepaspectratio]{slide_fig14_heavyhex_and_shots.pdf}
+  \figcaption{\textbf{Figura B11:} (a) Puertas nativas \texttt{CZ} en \texttt{ibm\_fez} (\textit{heavy-hex}) y (b) colapso de FQK fijo bajo disparos finitos en IBM Heron (\texttt{FakeFez}).}
+  \vspace{0.18em}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.485\textwidth}
+      \begin{block}{Compilación en \textit{heavy-hex}}
+        \footnotesize
+        \begin{itemize}
+          \item \textbf{Pareto-3D:} \alert{$0$ \texttt{CZ} y $0$ \texttt{SWAP}s} ($\sim 1.6\,\mu\text{s}$, solo $1.2\%$ de $\overline{T}_2$).
+          \item \textbf{Pareto-2D} ($n_{\mathrm{CX}}=6$): salta a \alert{$37$ \texttt{CZ}} en \texttt{ibm\_fez} por enrutamiento.
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.485\textwidth}
+      \begin{alertblock}{Disparos finitos (\texttt{FakeFez}, Heron)}
+        \footnotesize
+        \begin{itemize}
+          \item \texttt{ZZ-Lin} ($r=3$) cae al azar ($0.4959$) en $S=64$ disparos.
+          \item \textbf{Pareto-3D} retiene \alert{$99.8\%$ de AUC con $S=64$} e \textit{Ideal-Train $\to$ Noisy-Test} iguala entrenar en QPU.
+        \end{itemize}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Ablación completa de disparos finitos y $\mathrm{SNR}_{\mathrm{shot}}$ (IBM Heron)}
+  \centering
+  \includegraphics[width=\textwidth,height=0.72\textheight,keepaspectratio]{fig02_finite_shot_curves_and_snr.pdf}
+  \figcaption{\textbf{Figura B12:} Ablación de disparos ($S\in\{64,256,1\,024,4\,096,\infty\}$) sobre \texttt{FakeFez} (Heron) para PQK y FQK: ROC-AUC y razón señal-a-ruido $\mathrm{SNR}_{\mathrm{shot}}$.}
+\end{frame}
+
+\begin{frame}{Transpilación \textit{heavy-hex} (Eagle~r3 vs.\ Heron) y \textit{Sim-to-Real}}
+  \tabcaption{\textbf{Tabla B6:} Auditoría de transpilación nativa (\texttt{opt\_level=3}) y benchmark calibrado en Heron a $S=4\,096$ disparos.}
+  \centering
+  \fitwidth{%
+    \scriptsize
+    \setlength{\tabcolsep}{3.5pt}
+    \begin{tabular}{lccccccc}
+      \toprule
+      \textbf{Circuito} & $\mathbf{d_{\mathrm{log}}}$ & $\mathbf{n_{\mathrm{CX}}}$ & \textbf{Eagle~r3} ($n_{\mathrm{ECR}}, \tau$) & \textbf{Heron} ($n_{\mathrm{CZ}}, \tau$) & \texttt{ibm\_fez} ($d_{\mathrm{nat}}, n_{\mathrm{CZ}}$) & \textbf{Heron} (\textit{Noisy-Tr}) & \textbf{Heron} (\textit{Ideal-Tr}) \\
+      \midrule
+      \textbf{GA-PQK Pareto-3D Knee} & $2$ & $0$ & $\mathbf{0}$ ($1.36\,\mu\text{s}$) & $\mathbf{0}$ ($1.61\,\mu\text{s}$) & $6\text{--}8,\; \mathbf{0}$ & $0.8172$ & $0.8179$ \\
+      GA-PQK Pareto-2D Knee & $5$ & $6$ & $34$ ($12.74\,\mu\text{s}$) & $34$ ($3.64\,\mu\text{s}$) & $53\text{--}57,\; \alert{37}$ & $0.8202$ & $\mathbf{0.8231}$ \\
+      GA-PQK Single-Obj Best & $8$ & $7$ & $32$ ($16.93\,\mu\text{s}$) & $32$ ($4.39\,\mu\text{s}$) & $60\text{--}69,\; 30$ & $0.8185$ & $0.8200$ \\
+      Fixed-PQK \texttt{ZZ-Lin} ($r=1$) & $24$ & $14$ & $14$ ($10.13\,\mu\text{s}$) & $14$ ($3.33\,\mu\text{s}$) & $70,\; 14$ & $0.5909$ & --- \\
+      \midrule
+      \textbf{GA-FQK Pareto-3D Knee} & $6$ & $0$ & $\mathbf{0}$ ($1.47\,\mu\text{s}$) & $\mathbf{0}$ ($1.66\,\mu\text{s}$) & $15,\; \mathbf{0}$ & $0.7841$ & --- \\
+      GA-FQK Pareto-3D Max-Perf & $12$ & $6$ & $22$ ($12.27\,\mu\text{s}$) & $22$ ($3.58\,\mu\text{s}$) & --- & $\mathbf{0.8209}$ & $0.8205$ \\
+      Fixed-FQK \texttt{ZZ-Lin} ($r=3$) & $84$ & $84$ & $84$ ($30.12\,\mu\text{s}$) & $84$ ($7.27\,\mu\text{s}$) & --- & $0.5253$ & --- \\
+      \bottomrule
+    \end{tabular}%
+  }
+  \vspace{0.3em}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Heron vs.\ Eagle~r3 y QPU real}
+        \scriptsize
+        \begin{itemize}
+          \item Los pulsos \texttt{CZ} de Heron recortan la duración física $3.5\times$ a $4.1\times$ frente a \texttt{ECR} en Eagle~r3.
+          \item En \texttt{ibm\_fez} (parche $[20\text{--}25,37,45]$, \texttt{XY4}), se ejecutaron $1\,848$ circuitos en $320.0\text{ s}$.
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{alertblock}{Transferencia \textit{Sim-to-Real}}
+        \scriptsize
+        \begin{itemize}
+          \item \textit{Ideal-Train $\to$ Noisy-Test} iguala o supera entrenar con ruido: se entrena \textit{offline} y se reserva la QPU para inferencia.
+          \item En FQK ($N=100$, Heron), \texttt{Pareto-3D Max-Perf} ($0.8209$) supera a RBF ($0.7848$) incluso con ruido y \textit{shots}.
+        \end{itemize}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ==========================================
+% RESPALDO SECCIÓN 6: DISCUSIÓN GLOBAL
+% ==========================================
+\begin{frame}{Trabajo futuro y hoja de ruta}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{Hardware y escalabilidad}
+        \footnotesize
+        \begin{itemize}
+          \item \textbf{Evolución \textit{hardware-aware}:} integrar el mapa de acoplamiento \textit{heavy-hex} y las puertas nativas en el costo evolutivo para evitar el sobrecosto de \texttt{SWAP}s.
+          \item \textbf{Escalabilidad del kernel:} incorporar sombras clásicas (\textit{classical shadows}) para PQK y aproximaciones de bajo rango para FQK.
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{alertblock}{Generalización y transferencia}
+        \footnotesize
+        \begin{itemize}
+          \item \textbf{Mejor generalización:} usar validación cruzada interna o \texttt{cKTA} en el \textit{fitness} junto con ancho de banda angular entrenable.
+          \item \textbf{Transferibilidad física:} evaluar los circuitos descubiertos en SUSY sobre otros procesos de colisionadores y dominios con pocos datos ($N\le 200$).
+        \end{itemize}
+      \end{alertblock}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Contraste con Nguyen \textit{et al.}\ (2026) y ¿por qué no solo RBF?}
+  \tabcaption{\textbf{Tabla B7:} Aportes de esta extensión frente al marco base GA-QSVM de Nguyen \textit{et al.}\ (2026).}
+  \centering
+  \fitwidth{%
+    \scriptsize
+    \begin{tabular}{lll}
+      \toprule
+      \textbf{Dimensión} & \textbf{Nguyen \textit{et al.}\ (MLST 2026)} & \textbf{Nuestra extensión (GA-QSVM-SUSY)} \\
+      \midrule
+      Datos y codificación & Datasets clásicos comprimidos con PCA & SUSY (5M eventos): 8 crudas $\to$ 8 qubits sin PCA \\
+      Optimización evolutiva & Monoobjetivo (Accuracy escalar) & Multiobjetivo NSGA-II (ROC-AUC $\uparrow$, $d_{\mathrm{tr}}\downarrow$, $n_{\mathrm{CX}}\downarrow$) \\
+      Régimen muestral & Muestras muy pequeñas ($M\le 100$) & $N=100\text{--}2\,000$ (+ línea base clásica hasta $50\,000$) \\
+      Modelo de ruido & Solo ruido de lectura final ($\epsilon$) & 3 canales CPTP internos + \textit{Noise-Aware GA} \\
+      Hardware real & No evaluado & Eagle~r3, Heron, muestreo finito e \texttt{ibm\_fez} real \\
+      \bottomrule
+    \end{tabular}%
+  }
+  \vspace{0.35em}
+  \begin{block}{Respuesta directa: ¿vale la pena GA-QSVM si RBF lidera desde $N\approx 400$?}
+    \scriptsize
+    \begin{enumerate}
+      \item \textbf{No vendemos supremacía tabular:} el objetivo NISQ es resolver el colapso de diseño en QML (36 circuitos fijos fallan; NSGA-II recupera $+0.0272$ AUC y recorta profundidad hasta $-71.8\%$).
+      \item \textbf{Ventaja real en pocos datos ($N\le 200$):} supera a RBF en $+0.0224$ AUC con $\sim 10\times$ menos varianza (incluso bajo ruido calibrado en FQK).
+      \item \textbf{Portabilidad a silicio sin mitigación costosa:} la parsimonia evolutiva corre directo en \texttt{ibm\_fez} amortizando la búsqueda \textit{offline}.
+    \end{enumerate}
+  \end{block}
+\end{frame}

@@ -1,0 +1,88 @@
+% Diagrama visual editable en TikZ: Población, Candidato, Cromosoma y Gen en GA-QSVM
+\begin{tikzpicture}[
+  font=\sffamily,
+  >=Stealth,
+  % Mismos colores de compuertas que ciclo_ga_qsvm.tex para coherencia visual
+  gH/.style={rectangle, rounded corners=1.5pt, fill=teal!80!black, text=white, font=\sffamily\bfseries\scriptsize, minimum width=6.2mm, minimum height=5.4mm, inner sep=1pt},
+  gCX/.style={rectangle, rounded corners=1.5pt, fill=magenta!70!pink, text=white, font=\sffamily\bfseries\scriptsize, minimum width=6.2mm, minimum height=5.4mm, inner sep=1pt},
+  gRx/.style={rectangle, rounded corners=1.5pt, fill=orange!65!yellow, text=white, font=\sffamily\bfseries\scriptsize, minimum width=6.2mm, minimum height=5.4mm, inner sep=1pt},
+  gRy/.style={rectangle, rounded corners=1.5pt, fill=blue!65!cyan, text=white, font=\sffamily\bfseries\scriptsize, minimum width=6.2mm, minimum height=5.4mm, inner sep=1pt},
+  gRz/.style={rectangle, rounded corners=1.5pt, fill=green!65!teal, text=white, font=\sffamily\bfseries\scriptsize, minimum width=6.2mm, minimum height=5.4mm, inner sep=1pt},
+  mini/.style={rectangle, rounded corners=2.5pt, draw=MutedSlate!70, fill=white, line width=0.65pt},
+  miniHi/.style={rectangle, rounded corners=2.5pt, draw=AccentViolet, fill=SoftLilac, line width=1.1pt}
+]
+
+  % --- 1. CÍRCULO DE POBLACIÓN (ARRIBA) ---
+  \fill[SoftLilac!70] (4.0, 5.10) ellipse (3.75cm and 1.38cm);
+  \draw[DeepPurple!75, dashed, line width=1.0pt] (4.0, 5.10) ellipse (3.75cm and 1.38cm);
+  \node[font=\sffamily\bfseries\small, text=DeepPurple, fill=SlideCanvas, inner sep=2pt] at (4.0, 6.48)
+    {Población $G^{(i)}$ ($P = 40$ circuitos)};
+
+  % Mini-circuito 1 (izquierda)
+  \draw[mini] (0.95, 4.75) rectangle (2.65, 5.65);
+  \foreach \yy in {5.45, 5.20, 4.95} {\draw[MutedSlate!70, line width=0.5pt] (1.08, \yy) -- (2.52, \yy);}
+  \fill[blue!65!cyan] (1.30, 5.38) rectangle (1.58, 5.52);
+  \fill[teal!80!black] (1.72, 5.13) rectangle (2.00, 5.27);
+  \fill[orange!65!yellow] (2.12, 4.88) rectangle (2.40, 5.02);
+  \node[font=\sffamily\tiny, text=MutedSlate] at (1.80, 4.58) {Candidato $\mathbf{g}_1$};
+
+  % Mini-circuito 2 (centro, RESALTADO para zoom)
+  \draw[miniHi] (3.12, 4.58) rectangle (4.88, 5.58);
+  \foreach \yy in {5.36, 5.08, 4.80} {\draw[DeepPurple!65, line width=0.55pt] (3.24, \yy) -- (4.76, \yy);}
+  \fill[blue!65!cyan] (3.40, 5.29) rectangle (3.68, 5.43);
+  \fill[magenta!70!pink] (3.85, 5.01) rectangle (4.13, 5.15);
+  \draw[magenta!70!pink, line width=0.8pt] (3.99, 5.36) -- (3.99, 5.08);
+  \fill[teal!80!black] (4.30, 4.73) rectangle (4.58, 4.87);
+  \node[font=\sffamily\bfseries\scriptsize, text=AccentViolet] at (4.0, 5.76) {Candidato $\mathbf{g}_k$};
+
+  % Mini-circuito 3 (derecha)
+  \draw[mini] (5.35, 4.75) rectangle (7.05, 5.65);
+  \foreach \yy in {5.45, 5.20, 4.95} {\draw[MutedSlate!70, line width=0.5pt] (5.48, \yy) -- (6.92, \yy);}
+  \fill[green!65!teal] (5.68, 5.38) rectangle (5.96, 5.52);
+  \fill[orange!65!yellow] (6.10, 4.88) rectangle (6.38, 5.02);
+  \fill[blue!65!cyan] (6.50, 5.13) rectangle (6.78, 5.27);
+  \node[font=\sffamily\tiny, text=MutedSlate] at (6.20, 4.58) {Candidato $\mathbf{g}_{40}$};
+
+  % Puntos suspensivos sutiles dentro de la población
+  \node[font=\sffamily\bfseries\scriptsize, text=DeepPurple!70] at (4.0, 4.18) {$\cdots$};
+
+  % --- LÍNEAS DE ZOOM ---
+  \draw[AccentViolet, dashed, line width=0.95pt] (3.12, 4.58) -- (0.45, 3.22);
+  \draw[AccentViolet, dashed, line width=0.95pt] (4.88, 4.58) -- (7.55, 3.22);
+  \node[font=\sffamily\itshape\scriptsize, text=AccentViolet, fill=SlideCanvas, inner sep=1.5pt] at (4.0, 3.68) {Zoom a un candidato};
+
+  % --- 2. CIRCUITO AMPLIADO: CROMOSOMA + GENES (ABAJO) ---
+  \draw[rounded corners=5pt, draw=AccentViolet, fill=white, line width=1.1pt] (0.45, 0.88) rectangle (7.55, 3.22);
+
+  % Etiqueta superior del circuito ampliado: Cromosoma
+  \node[font=\sffamily\bfseries\small, text=DeepPurple, fill=SoftLilac, rounded corners=2pt, inner xsep=5pt, inner ysep=1.5pt]
+    at (4.0, 3.22) {Cromosoma (Circuito $\mathbf{g}_k$, 8 qubits)};
+
+  % Cables del circuito ampliado (ilustrativo 3 líneas + puntos)
+  \foreach \yy/\ql in {2.56/$q_0$, 1.92/$q_1$, 1.24/$q_7$} {
+    \draw[line width=0.9pt, draw=MutedSlate] (1.22, \yy) -- (7.22, \yy);
+    \node[anchor=east, font=\sffamily\scriptsize\bfseries, text=DarkCharcoal] at (1.16, \yy) {\ql};
+  }
+  \foreach \dy in {-0.08, 0, 0.08} {\fill[MutedSlate] (0.94, 1.58+\dy) circle (0.7pt);}
+
+  % Compuertas (Genes)
+  \node[gRy] (zRy) at (2.05, 2.56) {$R_y$};
+  \node[gRx] (zRx) at (2.05, 1.92) {$R_x$};
+  \node[gH]  (zH)  at (3.30, 1.24) {$\mathrm{H}$};
+  \node[gRz] (zRz) at (6.35, 1.92) {$R_z$};
+  \node[gRy] (zRy2) at (6.35, 1.24) {$R_y$};
+
+  % Compuerta CX (también marcada como Gen)
+  \draw[line width=1.35pt, draw=magenta!70!pink] (4.75, 2.56) -- (4.75, 1.92);
+  \fill[magenta!70!pink] (4.75, 2.56) circle (2.4pt);
+  \node[gCX] (zCX) at (4.75, 1.92) {$\mathrm{CX}$};
+
+  % Señaladores explícitos de "Gen"
+  \draw[->, line width=0.95pt, draw=DeepPurple] (3.15, 0.36) -- (2.15, 1.62);
+  \draw[->, line width=0.95pt, draw=DeepPurple] (3.85, 0.36) -- (4.65, 1.62);
+  \draw[->, line width=0.95pt, draw=DeepPurple] (4.55, 0.36) -- (6.22, 0.94);
+
+  \node[rounded corners=3pt, draw=DeepPurple, fill=DeepPurple!10, font=\sffamily\bfseries\footnotesize, text=DeepPurple, inner xsep=6pt, inner ysep=2.5pt]
+    at (3.95, 0.22) {Gen $g$ = cada compuerta cuántica};
+
+\end{tikzpicture}

@@ -1,15 +1,15 @@
 \begin{table}[htbp]
 \centering
-\caption{Benchmark comparativo en \textit{FakeBackends} calibrados a $S=4{,}096$ \textit{shots} (media $\pm$ DE sobre 5 semillas) entre Eagle~r3 (\texttt{FakeSherbrooke}), Heron (\texttt{FakeFez}) y el gemelo digital del mismo día de \texttt{ibm\_fez}, contrastando entrenamiento ruidoso (\textit{Noisy-Tr}) frente a transferencia \textit{sim-to-real} (\textit{Ideal-Tr $\to$ Noisy-Te}). Se incluye el control clásico RBF sobre exactamente las mismas particiones.}
+\caption{Benchmark en \textit{FakeBackends} calibrados a $S = 4\,096$ disparos (media $\pm$ D.E. sobre cinco semillas) en Eagle~r3 (\texttt{FakeSherbrooke}), Heron (\texttt{FakeFez}) y el gemelo digital del día real de \texttt{ibm\_fez}, comparando entrenamiento ruidoso (\textit{Noisy-Tr}) frente a transferencia \textit{sim-to-real} (\textit{Ideal-Tr $\to$ Noisy-Te}) y el control clásico RBF sobre las mismas particiones.}
 \label{tab:exp06_fakebackend}
 \resizebox{\textwidth}{!}{%
-\begin{tabular}{llcc|cc|cc}
+\begin{tabular}{llcc@{\hspace{0.9em}}cc@{\hspace{0.9em}}cc}
 \toprule
- & & \multicolumn{2}{c|}{Eagle r3 (\texttt{FakeSherbrooke})} & \multicolumn{2}{c|}{Heron (\texttt{FakeFez})} & \multicolumn{2}{c}{Gemelo \texttt{ibm\_fez} (día real)} \\
+ & & \multicolumn{2}{c}{\textbf{Eagle r3 (\texttt{FakeSherbrooke})}} & \multicolumn{2}{c}{\textbf{Heron (\texttt{FakeFez})}} & \multicolumn{2}{c}{\textbf{Gemelo \texttt{ibm\_fez} (día real)}} \\
 \cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(lr){7-8}
-Kernel & Modelo (protocolo) & ROC-AUC & Acc [\%] & ROC-AUC & Acc [\%] & ROC-AUC & Acc [\%] \\
+\textbf{Núcleo} & \textbf{Modelo (protocolo)} & \textbf{ROC-AUC} & \textbf{Acc. (\%)} & \textbf{ROC-AUC} & \textbf{Acc. (\%)} & \textbf{ROC-AUC} & \textbf{Acc. (\%)} \\
 \midrule
-Control & Classical RBF (PQK split, $N{=}400$) & \multicolumn{6}{c}{ROC-AUC $= 0.8243 \pm 0.0216$ \quad|\quad Acc $= 76.34 \pm 1.43\%$ \quad|\quad Brier $= 0.1678$} \\
+Control & SVM RBF clásico (partición PQK, $N=400$) & \multicolumn{6}{c}{$\mathrm{ROC\text{-}AUC} = 0.8243 \pm 0.0216$ \quad|\quad $\mathrm{Acc} = 76.34 \pm 1.43\%$ \quad|\quad $\mathrm{Brier} = 0.1678$} \\
 \midrule
 PQK & GA-PQK Pareto-3D Knee (Noisy-Tr) & $0.8183 \pm 0.0176$ & $75.28 \pm 1.62$ & $0.8172 \pm 0.0180$ & $75.44 \pm 1.60$ & $0.8169 \pm 0.0203$ & $75.38 \pm 1.92$ \\
 PQK & GA-PQK Pareto-3D Knee (Ideal-Tr) & $0.8185 \pm 0.0171$ & $75.30 \pm 1.58$ & $0.8179 \pm 0.0171$ & $75.20 \pm 1.44$ & $0.8185 \pm 0.0171$ & $75.24 \pm 1.49$ \\
@@ -17,16 +17,16 @@ PQK & GA-PQK Pareto-2D Knee (Noisy-Tr) & $0.8200 \pm 0.0191$ & $74.98 \pm 1.59$ 
 PQK & \textbf{GA-PQK Pareto-2D Knee (Ideal-Tr)} & $\mathbf{0.8234 \pm 0.0187}$ & $75.10 \pm 1.76$ & $\mathbf{0.8231 \pm 0.0188}$ & $75.10 \pm 1.49$ & $\mathbf{0.8226 \pm 0.0184}$ & $74.80 \pm 1.37$ \\
 PQK & GA-PQK Single-Obj Best (Noisy-Tr) & $0.8185 \pm 0.0183$ & $75.40 \pm 2.04$ & $0.8191 \pm 0.0193$ & $75.54 \pm 2.03$ & $0.8197 \pm 0.0200$ & $\mathbf{75.58 \pm 2.06}$ \\
 PQK & GA-PQK Single-Obj Best (Ideal-Tr) & $0.8200 \pm 0.0186$ & $\mathbf{75.50 \pm 1.84}$ & $0.8211 \pm 0.0192$ & $\mathbf{75.58 \pm 1.59}$ & $0.8212 \pm 0.0188$ & $75.28 \pm 1.74$ \\
-PQK & Fixed-PQK ZZ-Lin ($r{=}1$, Noisy-Tr) & $0.5893 \pm 0.0404$ & $56.54 \pm 3.44$ & $0.5909 \pm 0.0381$ & $56.02 \pm 3.44$ & $0.5902 \pm 0.0394$ & $56.26 \pm 3.70$ \\
+PQK & Fixed-PQK ZZ-Lin ($r=1$, Noisy-Tr) & $0.5893 \pm 0.0404$ & $56.54 \pm 3.44$ & $0.5909 \pm 0.0381$ & $56.02 \pm 3.44$ & $0.5902 \pm 0.0394$ & $56.26 \pm 3.70$ \\
 \midrule
-Control & Classical RBF (FQK split, $N{=}100$) & \multicolumn{6}{c}{ROC-AUC $= 0.7848 \pm 0.0606$ \quad|\quad Acc $= 68.40 \pm 7.39\%$ \quad|\quad Brier $= 0.1895$} \\
+Control & SVM RBF clásico (partición FQK, $N=100$) & \multicolumn{6}{c}{$\mathrm{ROC\text{-}AUC} = 0.7848 \pm 0.0606$ \quad|\quad $\mathrm{Acc} = 68.40 \pm 7.39\%$ \quad|\quad $\mathrm{Brier} = 0.1895$} \\
 \midrule
 FQK & \textbf{GA-FQK Pareto-3D Max-Perf (Noisy-Tr)} & $0.8156 \pm 0.0546$ & $\mathbf{74.20 \pm 5.53}$ & $\mathbf{0.8209 \pm 0.0490}$ & $\mathbf{74.00 \pm 5.40}$ & $0.8155 \pm 0.0546$ & $\mathbf{74.00 \pm 5.40}$ \\
 FQK & \textbf{GA-FQK Pareto-3D Max-Perf (Ideal-Tr)} & $\mathbf{0.8205 \pm 0.0487}$ & $73.60 \pm 5.54$ & $\mathbf{0.8209 \pm 0.0491}$ & $73.60 \pm 5.50$ & $\mathbf{0.8200 \pm 0.0490}$ & $73.80 \pm 5.31$ \\
 FQK & GA-FQK Pareto-3D Knee (Noisy-Tr) & $0.7823 \pm 0.0649$ & $72.40 \pm 5.24$ & $0.7841 \pm 0.0643$ & $72.40 \pm 5.24$ & $0.7760 \pm 0.0706$ & $72.60 \pm 5.00$ \\
 FQK & GA-FQK Single-Obj Best (Noisy-Tr) & $0.7761 \pm 0.0854$ & $72.00 \pm 6.48$ & $0.8043 \pm 0.0538$ & $74.00 \pm 4.60$ & $0.8079 \pm 0.0493$ & $73.00 \pm 5.10$ \\
-FQK & Fixed-FQK ZZ-Lin ($r{=}1$, Noisy-Tr) & $0.6151 \pm 0.0643$ & $56.60 \pm 4.84$ & $0.6150 \pm 0.0649$ & $56.60 \pm 4.84$ & $0.6117 \pm 0.0615$ & $57.80 \pm 4.40$ \\
-FQK & Fixed-FQK ZZ-Lin ($r{=}3$, Noisy-Tr) & $0.5287 \pm 0.0604$ & $49.20 \pm 5.23$ & $0.5253 \pm 0.0586$ & $52.80 \pm 3.92$ & $0.5239 \pm 0.0690$ & $52.80 \pm 5.46$ \\
+FQK & Fixed-FQK ZZ-Lin ($r=1$, Noisy-Tr) & $0.6151 \pm 0.0643$ & $56.60 \pm 4.84$ & $0.6150 \pm 0.0649$ & $56.60 \pm 4.84$ & $0.6117 \pm 0.0615$ & $57.80 \pm 4.40$ \\
+FQK & Fixed-FQK ZZ-Lin ($r=3$, Noisy-Tr) & $0.5287 \pm 0.0604$ & $49.20 \pm 5.23$ & $0.5253 \pm 0.0586$ & $52.80 \pm 3.92$ & $0.5239 \pm 0.0690$ & $52.80 \pm 5.46$ \\
 \bottomrule
 \end{tabular}%
 }

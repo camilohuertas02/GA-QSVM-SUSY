@@ -1,0 +1,7 @@
+\babel@toc {spanish}{}\relax 
+\beamer@sectionintoc {1}{El problema: Supersimetría y los datos de SUSY}{3}{0}{1}
+\beamer@sectionintoc {2}{Machine Learning clásico: SVM sobre SUSY}{6}{0}{2}
+\beamer@sectionintoc {3}{QSVM: el límite de los circuitos fijos}{9}{0}{3}
+\beamer@sectionintoc {4}{Biología + Cuántica: GA-QSVM Multiobjetivo}{12}{0}{4}
+\beamer@sectionintoc {5}{Del Simulador al Silicio: Ruido NISQ y Hardware Real}{16}{0}{5}
+\beamer@sectionintoc {6}{Limitaciones, trabajo futuro y otras aplicaciones}{19}{0}{6}

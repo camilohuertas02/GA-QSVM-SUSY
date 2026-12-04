@@ -1,0 +1,79 @@
+\section{Biología + Cuántica: GA-QSVM Multiobjetivo}
+
+\begin{frame}{Cuando la evolución diseña circuitos cuánticos}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{0.45\textwidth}
+      \centering
+      \resizebox{\linewidth}{!}{\input{figures/anatomia_ga_qsvm.tex}}
+      \figcaption{\textbf{Figura 8:} Representación genética en GA-QSVM: población de candidatos, cromosoma y genes (compuertas).}
+    \end{column}
+    \begin{column}{0.52\textwidth}
+      \centering
+      \resizebox{0.96\linewidth}{!}{\input{figures/ciclo_ga_qsvm.tex}}
+      \figcaption{\textbf{Figura 9:} Ciclo evolutivo GA-QSVM (adaptado de Nguyen \textit{et al.}, 2026).}
+      \vspace{0.35em}
+      \begin{block}{Optimización Multiobjetivo (NSGA-II)}
+        \scriptsize
+        Equilibramos tres metas simultáneas en un \alert{Frente de Pareto}:
+        \begin{enumerate}
+          \item Maximizar discriminación ($\text{ROC-AUC}_{\mathrm{val}}\uparrow$).
+          \item Minimizar profundidad transpilada ($d_{\mathrm{tr}}\downarrow$).
+          \item Minimizar compuertas entrelazantes ($n_{\mathrm{CX}}\downarrow$).
+        \end{enumerate}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Operadores evolutivos: cruce y mutación}
+  \vfill
+  \centering
+  \resizebox{0.97\textwidth}{!}{\input{figures/operadores_ga_qsvm.tex}}
+  \vspace{0.35em}
+  \figcaption{\textbf{Figura 10:} Operadores evolutivos en GA-QSVM (estilo adaptado de Nguyen \textit{et al.}, 2026): (a) división de circuitos padres tras la 4.ª rotación parametrizada, (b) cruce temporal ($4+4$) sin romper puertas \texttt{CX} y (c) mutación puntual ($p_m=0.1$) preservando aridad.}
+  \vfill
+\end{frame}
+
+\begin{frame}{Circuitos evolucionados: desempeño, compresión y datos escasos}
+  \begin{columns}[c,onlytextwidth]
+    \begin{column}{0.58\textwidth}
+      \tabcaption{\textbf{Tabla 3:} Circuitos congelados ($N_{\mathrm{train}}=1\,000$, 5 semillas, \texttt{holdout\_10k}).}
+      \centering
+      \fitwidth{%
+        \scriptsize
+        \setlength{\tabcolsep}{4.2pt}
+        \begin{tabular}{lccccc}
+          \toprule
+          \textbf{Arquitectura} & $\mathbf{d_{\mathrm{tr}}}$ & $\mathbf{n_{\mathrm{CX}}}$ & \textbf{ROC-AUC} & \textbf{Acc.\ (\%)} & $\mathbf{t_{\mathrm{on}}}$ (s) \\
+          \midrule
+          SVM RBF (control clásico) & --- & --- & $0.8423$ & $76.92$ & $0.189$ \\
+          \midrule
+          GA-PQK Monoobj.\ ($m=0$) & $8$ & $7$ & $\mathbf{0.8353}$ & $\mathbf{76.48}$ & $0.430$ \\
+          GA-PQK Pareto-2D (rodilla) & $5$ & $6$ & $\mathbf{0.8352}$ & $76.23$ & $0.433$ \\
+          GA-PQK Pareto-3D (sup.) & $\mathbf{1}$ & $\mathbf{0}$ & $0.8299$ & $76.23$ & $\mathbf{0.347}$ \\
+          \midrule
+          GA-FQK Pareto-3D (máx.) & $6$ & $3$ & $\mathbf{0.8310}$ & $76.00$ & $0.515$ \\
+          GA-FQK Pareto-3D (rodilla) & $3$ & $0$ & $0.8247$ & $\mathbf{76.08}$ & $0.481$ \\
+          GA-FQK Monoobj.\ ($m=0$) & $7$ & $4$ & $0.8245$ & $75.18$ & $0.620$ \\
+          \bottomrule
+        \end{tabular}%
+      }
+      \vspace{0.35em}
+      \begin{block}{Hallazgos clave en SUSY}
+        \footnotesize
+        \begin{itemize}
+          \item \textbf{Compresión sin pérdida:} recorta $d_{\mathrm{tr}}$ en \alert{$-48.7\%$ a $-71.8\%$} vs.\ monoobj.\ ($-84.7\%$ vs.\ azar) y poda $86\text{--}100\%$ de CNOTs en $62\text{--}73\text{ s}$.
+          \item \textbf{Datos escasos ($N\le 200$):} en $N=100$, GA-PQK logra \alert{$+0.0224$ AUC y $\sim 10\times$ menor varianza} que RBF (cruce en $N\approx 400$).
+        \end{itemize}
+      \end{block}
+    \end{column}
+    \begin{column}{0.39\textwidth}
+      \centering
+      \includegraphics[width=\linewidth,height=0.35\textheight,keepaspectratio]{slide_fig09_pareto_depth_pqk.pdf}
+      \figcaption{\textbf{Figura 11:} Compresión de $d_{\mathrm{tr}}$ en PQK (200 gen.).}
+      \vspace{0.25em}
+      \includegraphics[width=\linewidth,height=0.35\textheight,keepaspectratio]{slide_fig10_evolved_learning_roc_auc.pdf}
+      \figcaption{\textbf{Figura 12:} Curvas ROC-AUC en \texttt{holdout\_10k}.}
+    \end{column}
+  \end{columns}
+\end{frame}

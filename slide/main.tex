@@ -1,0 +1,170 @@
+\documentclass[aspectratio=169,9pt]{beamer}
+
+% ==========================================
+% TEMA METROPOLIS Y PALETA MORADA ELEGANTE
+% ==========================================
+\usetheme[
+  progressbar=frametitle,
+  numbering=fraction,
+  sectionpage=progressbar,
+  block=fill
+]{metropolis}
+
+% Idioma y codificación (compatible con pdflatex)
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage{lmodern}
+\usepackage{microtype}
+
+% Matemáticas, tablas y gráficos
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric,arrows.meta,positioning,calc}
+\IfFileExists{appendixnumberbeamer.sty}{\usepackage{appendixnumberbeamer}}{}
+
+% Carpeta local y autónoma de figuras
+\graphicspath{{figures/}}
+
+% Márgenes y ajuste limpio de líneas
+\setbeamersize{text margin left=6mm, text margin right=6mm}
+\setlength{\leftmargini}{1.1em}
+\setlength{\leftmarginii}{1.0em}
+\emergencystretch=1.5em
+
+% Paleta personalizada: morado académico de alto contraste
+\definecolor{DeepPurple}{HTML}{3B1C5A}     % Encabezados y títulos
+\definecolor{AccentViolet}{HTML}{7C3AED}   % Acentos, barra de progreso y alertas
+\definecolor{SoftLilac}{HTML}{F3EEFA}      % Fondo sutil de bloques
+\definecolor{DarkCharcoal}{HTML}{1E1B2E}   % Texto principal
+\definecolor{MutedSlate}{HTML}{5B556B}     % Subtítulos, pies y captions
+\definecolor{SlideCanvas}{HTML}{FAFAFC}    % Lienzo limpio
+\definecolor{PlaceholderBg}{HTML}{E5E7EB}  % Bloque gris para imagen pendiente
+\definecolor{PlaceholderBd}{HTML}{9CA3AF}  % Borde gris del bloque
+
+\setbeamercolor{normal text}{fg=DarkCharcoal, bg=SlideCanvas}
+\setbeamercolor{alerted text}{fg=AccentViolet}
+\setbeamercolor{example text}{fg=DeepPurple}
+\setbeamercolor{frametitle}{bg=DeepPurple, fg=white}
+\setbeamercolor{title separator}{fg=AccentViolet}
+\setbeamercolor{progress bar}{fg=AccentViolet, bg=DeepPurple!18}
+\setbeamercolor{progress bar in section page}{fg=AccentViolet, bg=DeepPurple!18}
+\setbeamercolor{progress bar in head/foot}{fg=AccentViolet, bg=DeepPurple!18}
+\setbeamercolor{section title}{fg=DeepPurple}
+\setbeamercolor{title}{fg=DeepPurple}
+\setbeamercolor{subtitle}{fg=MutedSlate}
+\setbeamercolor{author}{fg=DarkCharcoal}
+\setbeamercolor{institute}{fg=MutedSlate}
+\setbeamercolor{date}{fg=DeepPurple!85}
+\setbeamercolor{block title}{bg=DeepPurple!14, fg=DeepPurple}
+\setbeamercolor{block body}{bg=SoftLilac, fg=DarkCharcoal}
+\setbeamercolor{block title alerted}{bg=AccentViolet!16, fg=DeepPurple}
+\setbeamercolor{block body alerted}{bg=AccentViolet!6, fg=DarkCharcoal}
+\setbeamercolor{palette primary}{bg=DeepPurple, fg=white}
+
+% Tipografía y viñetas
+\setbeamertemplate{itemize item}{\color{AccentViolet}$\blacktriangleright$}
+\setbeamertemplate{itemize subitem}{\color{DeepPurple}$\bullet$}
+\setbeamerfont{title}{size=\Large, series=\bfseries}
+\setbeamerfont{subtitle}{size=\normalsize}
+\setbeamerfont{frametitle}{size=\large, series=\bfseries}
+\setbeamerfont{section title}{size=\LARGE, series=\bfseries}
+\setbeamerfont{date}{size=\small, series=\bfseries}
+\setbeamerfont{block title}{size=\small, series=\bfseries}
+\setbeamerfont{block title alerted}{size=\small, series=\bfseries}
+
+% Numeración limpia en Contenido y divisores de sección (estilo Metropolis)
+\setbeamertemplate{section in toc}{%
+  \leavevmode\leftskip=1.8em%
+  \llap{\textcolor{AccentViolet}{\bfseries\inserttocsectionnumber.}\hspace{0.6em}}%
+  {\color{DeepPurple}\inserttocsection}\par\vspace{0.35em}%
+}
+\setbeamertemplate{section page}{%
+  \centering
+  \begin{minipage}{0.78\textwidth}
+    \raggedright
+    {\color{AccentViolet}\footnotesize\bfseries SECCIÓN \insertsectionnumber}\\[0.35em]
+    \usebeamercolor[fg]{section title}%
+    \usebeamerfont{section title}%
+    \insertsectionhead\\[-0.8ex]
+    \usebeamertemplate*{progress bar in section page}%
+  \end{minipage}
+  \par
+  \vspace{\baselineskip}
+}
+
+
+% Utilidades: ajuste seguro de ancho, captions discretos y placeholders limpios
+\newsavebox{\fitbox}
+\newcommand{\fitwidth}[1]{%
+  \sbox{\fitbox}{#1}%
+  \ifdim\wd\fitbox>\linewidth
+    \resizebox{\linewidth}{!}{\usebox{\fitbox}}%
+  \else
+    \usebox{\fitbox}%
+  \fi
+}
+\newcommand{\figcaption}[1]{%
+  \par\vspace{1.5pt}%
+  {\centering\fontsize{6.5pt}{7.6pt}\selectfont\color{MutedSlate}#1\par}%
+  \vspace{2pt}%
+}
+\newcommand{\tabcaption}[1]{%
+  \par\vspace{1pt}%
+  {\centering\fontsize{6.5pt}{7.6pt}\selectfont\color{MutedSlate}#1\par}%
+  \vspace{2pt}%
+}
+% #1 = altura en cm, #2 = etiqueta descriptiva, #3 = ruta mostrada en monoespaciado
+\newcommand{\imgplaceholder}[3]{%
+  \begin{tikzpicture}
+    \draw[rounded corners=4pt, fill=PlaceholderBg, draw=PlaceholderBd, thick, dashed]
+      (0,0) rectangle (\linewidth - 1.2pt, #1);
+    \node[align=center, text=MutedSlate, font=\scriptsize\bfseries] at (0.5\linewidth - 0.6pt, 0.58*#1) {#2};
+    \node[align=center, text=DeepPurple, font=\tiny\ttfamily] at (0.5\linewidth - 0.6pt, 0.34*#1) {#3};
+  \end{tikzpicture}%
+}
+
+% Metadatos de la portada
+\title{Cuando la biología, la computación cuántica y la IA se encuentran: GA-QSVM}
+\subtitle{Optimización evolutiva multiobjetivo de circuitos cuánticos para física de altas energías en la era NISQ}
+\author{Camilo A. Huertas-Archila \and Laura Isabel Nieto \and Carlos Andrés Gómez Vasco}
+\institute{Programa Académico de Física\\Universidad Distrital Francisco José de Caldas, Bogotá, Colombia}
+\date{Simposio: Centenario de la Ecuación de Schrödinger y la Mecánica Ondulatoria}
+
+\begin{document}
+
+% Portada
+\begin{frame}[plain]
+  \titlepage
+\end{frame}
+
+% Contenido
+\begin{frame}{Contenido}
+  \tableofcontents[hideallsubsections]
+\end{frame}
+
+% Secciones modulares
+\input{sections/01_problema_susy}
+\input{sections/02_svm_clasico}
+\input{sections/03_qsvm_estatico}
+\input{sections/04_ga_qsvm}
+\input{sections/05_ruido_y_hardware}
+\input{sections/06_cierre_futuro}
+
+% Diapositiva final
+\begin{frame}[standout]
+  \LARGE \textbf{¿Preguntas?}\\[0.8em]
+  \normalsize \normalfont
+  \color{SoftLilac}
+  Camilo A. Huertas-Archila $\cdot$ Laura Isabel Nieto $\cdot$ Carlos A. Gómez Vasco\\[0.3em]
+  \small Programa Académico de Física — Universidad Distrital Francisco José de Caldas\\
+  \footnotesize Simposio: Centenario de la Ecuación de Schrödinger y la Mecánica Ondulatoria
+\end{frame}
+
+% Diapositivas de respaldo
+\input{sections/99_backup_slides}
+
+\end{document}

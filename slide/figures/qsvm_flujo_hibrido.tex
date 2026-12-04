@@ -1,0 +1,105 @@
+% Diagrama horizontal editable en TikZ: flujo híbrido de una QSVM (FQK vs. PQK)
+\begin{tikzpicture}[
+  font=\sffamily,
+  >=Stealth,
+  databox/.style={rectangle, rounded corners=5pt, draw=cyan!70!blue, fill=cyan!10, line width=1.0pt, align=center, text=DarkCharcoal, inner sep=5pt},
+  qbox/.style={rectangle, rounded corners=5pt, draw=teal!80!black, fill=teal!7, line width=1.0pt},
+  fqkbox/.style={rectangle, rounded corners=5pt, draw=blue!70!cyan, fill=blue!8, line width=0.95pt, align=center, text=DarkCharcoal, inner sep=5pt},
+  pqkbox/.style={rectangle, rounded corners=5pt, draw=orange!80!black, fill=orange!10, line width=0.95pt, align=center, text=DarkCharcoal, inner sep=5pt},
+  svmbox/.style={rectangle, rounded corners=5pt, draw=DeepPurple, fill=SoftLilac, line width=1.05pt, align=center, text=DarkCharcoal, inner sep=5pt},
+  gateRY/.style={rectangle, rounded corners=2.5pt, fill=cyan!70!blue, text=white, font=\sffamily\bfseries\scriptsize, minimum width=12mm, minimum height=5.2mm, inner sep=1pt},
+  gateRZ/.style={rectangle, rounded corners=2.5pt, fill=teal!80!black, text=white, font=\sffamily\bfseries\scriptsize, minimum width=12mm, minimum height=5.2mm, inner sep=1pt},
+  flow/.style={->, line width=1.3pt, draw=DarkCharcoal!85},
+  steplbl/.style={font=\sffamily\itshape\scriptsize, text=MutedSlate, align=center}
+]
+
+  % --- 1. Entrada: 8 observables crudas ---
+  \node[databox, minimum width=2.65cm, minimum height=3.85cm] (data) at (1.325, 2.85) {%
+    \textbf{\small\color{cyan!55!blue}1.\ Datos}\\[0.35em]
+    {\footnotesize Evento $\mathbf{x}\in\mathbb{R}^8$}\\[0.55em]
+    {\scriptsize $p_{T,1},\;\eta_1,\;\phi_1$}\\[0.2em]
+    {\scriptsize $p_{T,2},\;\eta_2,\;\phi_2$}\\[0.2em]
+    {\scriptsize $E_T^{\mathrm{miss}},\;\phi_{\mathrm{MET}}$}\\[0.45em]
+    {\scriptsize\color{MutedSlate}8 observables crudas}%
+  };
+
+  % --- 2. Circuito cuántico parametrizado U(x) ---
+  \draw[qbox] (4.55, 0.55) rectangle (9.70, 5.15);
+  \node[anchor=north, font=\sffamily\bfseries\small, text=teal!75!black] at (7.125, 5.04)
+    {2.\ Circuito cuántico $U(\mathbf{x})$ (8 qubits)};
+
+  % Mini circuito ilustrativo (q0, q1 y q7)
+  \foreach \y/\qlbl/\xlbl in {4.05/$q_0$/$x_1$, 3.18/$q_1$/$x_2$, 1.98/$q_7$/$x_8$} {
+    \draw[line width=0.85pt, draw=MutedSlate] (5.27, \y) -- (9.40, \y);
+    \node[anchor=east, font=\sffamily\scriptsize\bfseries, text=DarkCharcoal] at (5.20, \y) {\qlbl};
+    \node[gateRY] at (6.07, \y) {$R_y(\text{\xlbl})$};
+    \node[gateRZ] at (7.50, \y) {$R_z(\text{\xlbl})$};
+  }
+  % Puntos suspensivos centrados entre q1 (3.18) y q7 (1.98)
+  \foreach \dy in {-0.12, 0, 0.12} {
+    \fill[MutedSlate] (4.95, 2.58+\dy) circle (0.85pt);
+    \fill[MutedSlate] (6.79, 2.58+\dy) circle (0.85pt);
+  }
+
+  % Compuertas entrelazantes CX
+  \draw[line width=1.3pt, draw=orange!85!red] (8.53, 4.05) -- (8.53, 3.18);
+  \fill[orange!85!red] (8.53, 4.05) circle (2.3pt);
+  \draw[line width=1.15pt, draw=orange!85!red, fill=white] (8.53, 3.18) circle (4.8pt);
+  \draw[line width=1.05pt, draw=orange!85!red] (8.38, 3.18) -- (8.68, 3.18);
+  \draw[line width=1.05pt, draw=orange!85!red] (8.53, 3.03) -- (8.53, 3.33);
+
+  \draw[line width=1.3pt, draw=orange!85!red] (9.07, 3.18) -- (9.07, 1.98);
+  \fill[orange!85!red] (9.07, 3.18) circle (2.3pt);
+  \draw[line width=1.15pt, draw=orange!85!red, fill=white] (9.07, 1.98) circle (4.8pt);
+  \draw[line width=1.05pt, draw=orange!85!red] (8.92, 1.98) -- (9.22, 1.98);
+  \draw[line width=1.05pt, draw=orange!85!red] (9.07, 1.83) -- (9.07, 2.13);
+
+  % Estado preparado al pie del circuito
+  \node[font=\sffamily\footnotesize, text=teal!75!black] at (7.125, 1.05)
+    {Estado preparado: $\mathbf{|\psi(\mathbf{x})\rangle = U(\mathbf{x})|0\rangle^{\otimes 8}}$};
+
+  % --- 3. Kernel cuántico (bifurcación FQK vs. PQK) ---
+  \node[fqkbox, text width=3.85cm, minimum height=2.02cm] (fqk) at (12.65, 4.12) {%
+    \textbf{\small\color{blue!65!black}3a.\ Kernel FQK (Global)}\\[0.25em]
+    {\scriptsize Compara el estado completo de}\\[-0.05em]
+    {\scriptsize los 8 qubits en $\mathbb{C}^{256}$:}\\[0.2em]
+    {\footnotesize $K^{\mathrm{FQK}} = \left|\langle\psi(\mathbf{x}_i)|\psi(\mathbf{x}_j)\rangle\right|^2$}%
+  };
+  \node[pqkbox, text width=3.85cm, minimum height=2.02cm] (pqk) at (12.65, 1.58) {%
+    \textbf{\small\color{orange!75!black}3b.\ Kernel PQK (Local)}\\[0.25em]
+    {\scriptsize Mide cada qubit por separado}\\[-0.05em]
+    {\scriptsize (vectores de Bloch locales):}\\[0.2em]
+    {\footnotesize $(\langle X_k\rangle,\langle Y_k\rangle,\langle Z_k\rangle) \to$ gaussiano}%
+  };
+
+  % --- 4. Clasificador SVM clásico ---
+  \node[svmbox, minimum width=2.85cm, minimum height=3.85cm] (svm) at (17.25, 2.85) {%
+    \textbf{\small\color{DeepPurple}4.\ SVM Clásico}\\[0.45em]
+    {\footnotesize Usa $K$ para trazar}\\[0.05em]
+    {\footnotesize la frontera óptima}\\[0.05em]
+    {\footnotesize de margen máximo}\\[0.55em]
+    {\scriptsize\color{AccentViolet}\textbf{Señal SUSY ($y=1$)}}\\[0.1em]
+    {\scriptsize vs.}\\[0.1em]
+    {\scriptsize\color{MutedSlate}\textbf{Fondo SM ($y=0$)}}%
+  };
+
+  % --- Flechas principales horizontales ---
+  \draw[flow] (data.east) -- node[above, steplbl, yshift=2.5pt] {Codificación} node[below, steplbl, yshift=-2.5pt] {angular} (4.55, 2.85);
+  \draw[flow] (9.70, 3.65) -- (fqk.west);
+  \draw[flow] (9.70, 2.05) -- (pqk.west);
+  \draw[flow] (fqk.east) -- (15.80, 3.30);
+  \draw[flow] (pqk.east) -- (15.80, 2.40);
+  \node[steplbl, fill=SlideCanvas, inner sep=1.5pt] at (15.23, 2.85) {Matriz\\[-0.15em]$K$};
+
+  % --- Llaves inferiores de arquitectura híbrida ---
+  \draw[line width=0.9pt, draw=cyan!65!blue] (0.05, 0.25) -- (0.05, 0.08) -- (2.60, 0.08) -- (2.60, 0.25);
+  \node[font=\sffamily\bfseries\scriptsize, text=cyan!55!blue] at (1.325, -0.22) {Entrada clásica};
+
+  \draw[line width=0.9pt, draw=teal!75!black] (4.60, 0.25) -- (4.60, 0.08) -- (14.63, 0.08) -- (14.63, 0.25);
+  \node[font=\sffamily\bfseries\scriptsize, text=teal!75!black] at (9.615, -0.22)
+    {Módulo cuántico: mide qué tan parecidos son dos eventos};
+
+  \draw[line width=0.9pt, draw=DeepPurple] (15.85, 0.25) -- (15.85, 0.08) -- (18.65, 0.08) -- (18.65, 0.25);
+  \node[font=\sffamily\bfseries\scriptsize, text=DeepPurple] at (17.25, -0.22) {Frontera clásica};
+
+\end{tikzpicture}
